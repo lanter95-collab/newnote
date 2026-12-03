@@ -632,6 +632,7 @@
                     <option value="🏕️">🏕️</option>
                     <option value="🍴">🍴</option>
                     <option value="🍻">🍻</option>
+                    <option value="💸">💸</option>
                 </select>
                 <button class="btn-sm" onclick="editCategoryName()" title="改名">✏️</button>
                 <button class="btn-sm btn-clear" onclick="deleteCategoryName()" title="刪除">🗑️</button>
@@ -742,6 +743,7 @@
                     <option value="🏕️">🏕️</option>
                     <option value="🍴">🍴</option>
                     <option value="🍻">🍻</option>
+                    <option value="💸">💸</option>
                 </select>
             </div>
 
@@ -3025,7 +3027,7 @@
         let calAnchor = new Date();          // 目前顯示的月份／週所依據的日期
         let calDetailDate = null;            // 月曆中，目前展開查看內容的日期
         const CAL_WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
-        const CAL_ICONS = ['🍀', '🏖️', '🏕️', '🍴', '🍻'];   // 可選的標示圖案；沒有選過的待辦一律用第一個 🍀
+        const CAL_ICONS = ['🍀', '🏖️', '🏕️', '🍴', '🍻', '💸'];   // 可選的標示圖案；沒有選過的待辦一律用第一個 🍀
         // 一天的圖案（不重複，最多 3 個）
         function calIconsHtml(memos) {
             const seen = [];
