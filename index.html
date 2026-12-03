@@ -2819,7 +2819,7 @@
             if (note.richText) {
                 finalBodyHtml = boldFirstLineRich(sanitizeRichHtml(note.content));
             } else {
-                const highlightedContent = highlightText(note.content, '');
+                const highlightedContent = highlightText(secretaryTitleWithIcon(note), '');
                 const linkResult = processContentLinks(highlightedContent);
                 finalBodyHtml = parseTodoListHtml(linkResult.html, note.id);
             }
@@ -3138,6 +3138,16 @@
             });
             return map;
         })();
+
+        // 待辦標題最前面顯示所選的圖案（沒選過的一律 🍀）；標題原本就是以 emoji 開頭（自己輸入的）就不重複加
+        let SECRETARY_LEADING_EMOJI_RE = null;
+        try { SECRETARY_LEADING_EMOJI_RE = new RegExp('^\\s*[\\p{Extended_Pictographic}\\p{Regional_Indicator}]', 'u'); } catch (e) {}
+        function calNoteIcon(n) { return CAL_ICONS.indexOf(n.icon) >= 0 ? n.icon : CAL_ICONS[0]; }
+        function secretaryTitleWithIcon(note) {
+            const text = note.content || '';
+            if (SECRETARY_LEADING_EMOJI_RE && SECRETARY_LEADING_EMOJI_RE.test(text)) return text;
+            return calNoteIcon(note) + text;
+        }
 
         function calPad(n) { return String(n).padStart(2, '0'); }
         function calDateStr(d) { return d.getFullYear() + '-' + calPad(d.getMonth() + 1) + '-' + calPad(d.getDate()); }
