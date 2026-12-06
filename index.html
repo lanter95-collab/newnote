@@ -1828,4 +1828,2239 @@
             if (drawSelected && drawTool === 'select') drawApplyStyleToSelected();
         }
 
-        functio
+        function onDrawFillColorInput() {
+            drawFillLinked = false;
+            if (drawSelected && drawTool === 'select') {
+                if (drawIsClosedShape(drawSelected)) document.getElementById('drawFill').checked = true;
+            }
+            drawSyncFillBtn();
+            if (drawSelected && drawTool === 'select') drawApplyStyleToSelected();
+        }
+
+        function onDrawWidthInput(v) {
+            document.getElementById('drawWidthLabel').innerText = v;
+            if (drawSelected && drawTool === 'select') drawApplyStyleToSelected();
+        }
+
+        // ---------- 畫布操作 ----------
+        function drawGetPoint(e) {
+            const c = document.getElementById('drawCanvas');
+            const r = c.getBoundingClientRect();
+            return {
+                x: (e.clientX - r.left) * (c.width / r.width),
+                y: (e.clientY - r.top) * (c.height / r.height)
+            };
+        }
+
+        function drawSelectDown(p, s) {
+            drawGesture = null;
+            if (drawSelected) {
+                const h = drawHitHandle(drawSelected, p, s);
+                if (h && h.id === 'rot') {
+                    const c0 = drawCenter(drawSelected);
+                    drawGesture = { mode: 'rotate', orig: drawClone(drawSelected), center: c0,
+                                    startAngle: Math.atan2(p.y - c0.y, p.x - c0.x), start: p };
+                    drawRedraw();
+                    return;
+                }
+                if (h) {
+                    drawGesture = { mode: 'resize', handle: h.id, orig: drawClone(drawSelected), start: p };
+                    drawRedraw();
+                    return;
+                }
+            }
+            let hit = drawFindHit(p, s);
+            // 已選取的「未填滿」圖形：點它的內部空白處也能拖移
+            if (!hit && drawSelected && drawSelected.type !== 'line') {
+                const b = drawBBox(drawSelected);
+                const q = drawToLocal(drawSelected, p);
+                if (q.x >= b.x1 && q.x <= b.x2 && q.y >= b.y1 && q.y <= b.y2) hit = drawSelected;
+            }
+            if (hit) {
+                drawSelected = hit;
+                drawLoadControlsFromObject(hit);
+                drawGesture = { mode: 'move', orig: drawClone(hit), start: p };
+            } else {
+                drawSelected = null;
+            }
+            drawRedraw();
+        }
+
+        function drawUpdateHoverCursor(p) {
+            const c = document.getElementById('drawCanvas');
+            const s = drawScale();
+            let cur = 'default';
+            if (drawSelected) {
+                const h = drawHitHandle(drawSelected, p, s);
+                if (h && h.id === 'rot') {
+                    cur = 'grab';
+                } else if (h) {
+                    cur = ({ nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize',
+                             n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize', p0: 'crosshair', p1: 'crosshair' })[h.id] || 'default';
+                }
+            }
+            if (cur === 'default' && drawFindHit(p, s)) cur = 'move';
+            c.style.cursor = cur;
+        }
+
+        function drawPointerDown(e) {
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
+            e.preventDefault();
+            const c = document.getElementById('drawCanvas');
+            try { c.setPointerCapture(e.pointerId); } catch (err) {}
+            closeDrawShapeMenu();
+            const p = drawGetPoint(e);
+            const s = drawScale();
+            drawBefore = drawSnapshot();
+            drawStartPt = p;
+
+            if (drawTool === 'select') { drawSelectDown(p, s); return; }
+
+            const color = document.getElementById('drawColor').value;
+            const width = (parseInt(document.getElementById('drawWidth').value, 10) || 4) * s;
+            drawing = true;
+            if (drawTool === 'pen' || drawTool === 'eraser') {
+                drawCurrent = { type: drawTool, pts: [p], color: color, width: (drawTool === 'eraser') ? width * 2 : width };
+                drawRenderObject(c.getContext('2d'), drawCurrent, 0, 0);
+                if (drawTool === 'pen') addDrawRecentColor(color);
+            } else if (drawTool === 'line') {
+                drawCurrent = { type: 'line', a: p, b: p, color: color, width: width };
+                addDrawRecentColor(color);
+            } else {
+                const fillColor = document.getElementById('drawFillColor').value;
+                drawCurrent = { type: drawTool, a: p, b: p, color: color, width: width,
+                                fill: document.getElementById('drawFill').checked, fillColor: fillColor };
+                addDrawRecentColor(color);
+            }
+        }
+
+        function drawPointerMove(e) {
+            const p = drawGetPoint(e);
+            if (drawGesture) {
+                e.preventDefault();
+                const o = drawSelected;
+                if (!o) return;
+                if (drawGesture.mode === 'move') {
+                    drawTranslate(o, drawGesture.orig, p.x - drawGesture.start.x, p.y - drawGesture.start.y);
+                } else if (drawGesture.mode === 'rotate') {
+                    drawRotateObject(o, drawGesture.orig, drawGesture.center, drawGesture.startAngle, p, e.shiftKey || drawProportional);
+                } else {
+                    drawResize(o, drawGesture.orig, drawGesture.handle, p, e.shiftKey || drawProportional);
+                }
+                drawRedraw();
+                return;
+            }
+            if (!drawing) {
+                if (drawTool === 'select') drawUpdateHoverCursor(p);
+                return;
+            }
+            e.preventDefault();
+            if (drawCurrent.type === 'pen' || drawCurrent.type === 'eraser') {
+                const ctx = document.getElementById('drawCanvas').getContext('2d');
+                const last = drawCurrent.pts[drawCurrent.pts.length - 1];
+                drawCurrent.pts.push(p);
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                ctx.lineWidth = drawCurrent.width;
+                ctx.strokeStyle = (drawCurrent.type === 'eraser') ? '#ffffff' : drawCurrent.color;
+                ctx.beginPath();
+                ctx.moveTo(last.x, last.y);
+                ctx.lineTo(p.x, p.y);
+                ctx.stroke();
+            } else {
+                let q = p;
+                if (e.shiftKey || drawProportional) q = drawConstrainPoint(drawStartPt, p, drawCurrent.type);
+                drawCurrent.b = q;
+                drawRedraw();
+            }
+        }
+
+        function drawPointerUp(e) {
+            try { document.getElementById('drawCanvas').releasePointerCapture(e.pointerId); } catch (err) {}
+            if (drawGesture) {
+                drawGesture = null;
+                if (drawSnapshot() !== drawBefore) drawPushUndoState(drawBefore);
+                drawRedraw();
+                return;
+            }
+            if (!drawing) return;
+            drawing = false;
+            const o = drawCurrent;
+            drawCurrent = null;
+            if (o) {
+                const s = drawScale();
+                let keep = true;
+                if (o.type === 'line') {
+                    keep = Math.hypot(o.b.x - o.a.x, o.b.y - o.a.y) >= 3 * s;
+                } else if (o.type !== 'pen' && o.type !== 'eraser') {
+                    keep = Math.abs(o.b.x - o.a.x) >= 3 * s && Math.abs(o.b.y - o.a.y) >= 3 * s;
+                    if (keep) {
+                        const b = drawBBox(o);
+                        o.a = { x: b.x1, y: b.y1 };
+                        o.b = { x: b.x2, y: b.y2 };
+                    }
+                }
+                if (keep) {
+                    drawObjects.push(o);
+                    drawPushUndoState(drawBefore);
+                }
+            }
+            drawRedraw();
+        }
+
+        (function initDrawCanvasEvents() {
+            const c = document.getElementById('drawCanvas');
+            c.addEventListener('pointerdown', drawPointerDown);
+            c.addEventListener('pointermove', drawPointerMove);
+            c.addEventListener('pointerup', drawPointerUp);
+            c.addEventListener('pointercancel', drawPointerUp);
+        })();
+
+        // 電腦版：選取圖形後按 Delete 鍵可刪除
+        document.addEventListener('keydown', function(e) {
+            if (!inputDrawMode || !drawSelected || e.key !== 'Delete') return;
+            const tag = document.activeElement ? document.activeElement.tagName : '';
+            if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+            e.preventDefault();
+            drawDeleteSelected();
+        });
+
+        // 把畫好的圖上傳到 Cloudinary，再插入到文字內容中原本游標的位置
+        function insertDrawingToContent() {
+            if (!drawObjects.some(o => o.type !== 'eraser')) { alert('請先畫點東西'); return; }
+            const btn = document.getElementById('drawInsertBtn');
+            btn.disabled = true;
+            btn.innerText = '⏳ 上傳中...';
+            const cropped = drawExportCanvas();
+            const cssW = cropped.cssWidth;
+            cropped.canvas.toBlob(async function(blob) {
+                if (!blob) {
+                    btn.disabled = false;
+                    btn.innerText = '＋ 插入圖片到內容';
+                    alert('圖片產生失敗');
+                    return;
+                }
+                const cloudName = 'keloftva';
+                const uploadPreset = 'ml_default';
+                // 每次都用「不重複」的檔名與 public_id，避免 Cloudinary 認為是同一張圖而一直回傳第一次上傳的舊圖
+                const uniqueId = 'drawing_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+                const formData = new FormData();
+                formData.append('file', blob, uniqueId + '.png');
+                formData.append('upload_preset', uploadPreset);
+                formData.append('public_id', uniqueId);
+                try {
+                    const response = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
+                        method: 'POST',
+                        body: formData
+                    });
+                    const result = await response.json();
+                    if (result.secure_url) {
+                        exitDrawMode();
+                        insertDrawingImage(result.secure_url, cssW);
+                        drawSavedRange = null;
+                        drawNeedsInit = true;   // 下次進入手寫會是全新的空白畫布
+                        drawObjects = [];
+                        drawSelected = null;
+                        drawUndoStack = [];
+                    } else {
+                        alert('上傳失敗：' + (result.error ? result.error.message : '未知錯誤'));
+                    }
+                } catch (err) {
+                    alert('上傳發生錯誤：' + err.message);
+                } finally {
+                    btn.disabled = false;
+                    btn.innerText = '＋ 插入圖片到內容';
+                }
+            }, 'image/png');
+        }
+
+        function insertDrawingImage(url, cssWidth) {
+            const el = document.getElementById('noteContent');
+            el.focus();
+            const sel = window.getSelection();
+            sel.removeAllRanges();
+            let range;
+            if (drawSavedRange && el.contains(drawSavedRange.startContainer)) {
+                range = drawSavedRange;
+            } else {
+                range = document.createRange();
+                range.selectNodeContents(el);
+                range.collapse(false);
+            }
+            sel.addRange(range);
+            range = sel.getRangeAt(0);
+            range.deleteContents();
+            const img = document.createElement('img');
+            img.src = url;
+            img.setAttribute('data-draw', '1');
+            img.className = 'note-img inline-note-img inline-draw-img';
+            if (cssWidth > 0) {
+                img.setAttribute('data-w', String(cssWidth));
+                img.style.width = cssWidth + 'px';
+            }
+            range.insertNode(img);
+            range.setStartAfter(img);
+            range.collapse(true);
+            sel.removeAllRanges();
+            sel.addRange(range);
+        }
+
+        // ===== Phase 2：文字顏色／背景色／清除格式 =====
+        let savedRange = null;
+        let colorPanelMode = null;      // 'color' 或 'backgroundColor'
+        let colorPanelTargetId = null;
+
+        // ===== 連續套用格式（反選文字後可連續點選工具列而不失效）=====
+        let formatSelectionOffsets = {}; // { targetId: {start, end} }，記錄「最後一次有效的反選範圍」
+
+        // 走訪 contenteditable 內容，將 <br> 視為換行符 '\n'，回傳從頭到指定節點/位置為止的文字
+        // （與 Phase 3 的 getTextWithBreaks 共用同一份定義，見下方）
+
+        // 取得目前選取範圍相對於容器的字元位移（起、迄）
+        function getSelectionOffsets(el) {
+            const sel = window.getSelection();
+            if (sel.rangeCount === 0) return null;
+            const range = sel.getRangeAt(0);
+            if (!el.contains(range.startContainer) || !el.contains(range.endContainer)) return null;
+            const start = getTextWithBreaks(el, range.startContainer, range.startOffset).length;
+            const end = getTextWithBreaks(el, range.endContainer, range.endOffset).length;
+            return { start: Math.min(start, end), end: Math.max(start, end) };
+        }
+
+        // 將字元位移換算回 DOM 中對應的節點與位置（getSelectionOffsets 的反向操作）
+        function findPositionAtOffset(container, targetOffset) {
+            let remaining = targetOffset;
+            let found = null;
+            function walk(node) {
+                const children = node.childNodes;
+                for (let i = 0; i < children.length; i++) {
+                    if (found) return;
+                    const child = children[i];
+                    if (child.nodeType === 3) {
+                        const len = child.textContent.length;
+                        if (remaining <= len) { found = { node: child, offset: remaining }; return; }
+                        remaining -= len;
+                    } else if (child.nodeName === 'BR') {
+                        if (remaining <= 0) { found = { node: node, offset: i }; return; }
+                        remaining -= 1;
+                    } else {
+                        walk(child);
+                    }
+                }
+            }
+            walk(container);
+            return found || { node: container, offset: container.childNodes.length };
+        }
+
+        // 依先前記錄的字元位移，重建出對應的選取範圍
+        function setSelectionFromOffsets(el, offsets) {
+            if (!offsets || offsets.start === offsets.end) return false;
+            const startPos = findPositionAtOffset(el, offsets.start);
+            const endPos = findPositionAtOffset(el, offsets.end);
+            const range = document.createRange();
+            try {
+                range.setStart(startPos.node, startPos.offset);
+                range.setEnd(endPos.node, endPos.offset);
+            } catch (e) {
+                return false;
+            }
+            const sel = window.getSelection();
+            sel.removeAllRanges();
+            sel.addRange(range);
+            return true;
+        }
+
+        // 若目前選取範圍已失效（被上一次格式指令收合），改用記錄下來的範圍還原反選狀態
+        function ensureFormatSelection(targetId) {
+            const el = document.getElementById(targetId);
+            const sel = window.getSelection();
+            const liveOk = sel.rangeCount > 0 && !sel.isCollapsed &&
+                el.contains(sel.getRangeAt(0).startContainer) && el.contains(sel.getRangeAt(0).endContainer);
+            if (liveOk) return true;
+            return setSelectionFromOffsets(el, formatSelectionOffsets[targetId]);
+        }
+
+        // 記錄目前這一次「有效的反選範圍」，供下一次連續點選工具列時使用
+        function captureFormatSelection(targetId) {
+            const el = document.getElementById(targetId);
+            const offsets = getSelectionOffsets(el);
+            if (offsets && offsets.start !== offsets.end) {
+                formatSelectionOffsets[targetId] = offsets;
+            }
+        }
+
+        function hexToHsl(hex) {
+            const r = parseInt(hex.substr(1, 2), 16) / 255, g = parseInt(hex.substr(3, 2), 16) / 255, b = parseInt(hex.substr(5, 2), 16) / 255;
+            const max = Math.max(r, g, b), min = Math.min(r, g, b);
+            let h, s, l = (max + min) / 2;
+            if (max === min) { h = s = 0; }
+            else {
+                const d = max - min;
+                s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+                switch (max) {
+                    case r: h = (g - b) / d + (g < b ? 6 : 0); break;
+                    case g: h = (b - r) / d + 2; break;
+                    default: h = (r - g) / d + 4;
+                }
+                h /= 6;
+            }
+            return [h * 360, s * 100, l * 100];
+        }
+        function hslToHex(h, s, l) {
+            s /= 100; l /= 100;
+            const k = n => (n + h / 30) % 12;
+            const a = s * Math.min(l, 1 - l);
+            const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+            const toHex = x => Math.round(255 * x).toString(16).padStart(2, '0');
+            return `#${toHex(f(0))}${toHex(f(8))}${toHex(f(4))}`;
+        }
+        const THEME_BASE_COLORS = ['#44546A', '#5B9BD5', '#ED7D31', '#A5A5A5', '#FFC000', '#4472C4', '#70AD47', '#264478', '#9E480E', '#636363'];
+        const STANDARD_COLORS = ['#C00000', '#FF0000', '#FFC000', '#FFFF00', '#92D050', '#00B050', '#00B0F0', '#0070C0', '#002060', '#7030A0'];
+        function generateThemeColumn(hex) {
+            const [h, s] = hexToHsl(hex);
+            return [85, 65, 50, 35, 20].map(l => hslToHex(h, s, l));
+        }
+        function makeSwatchBtn(color) {
+            const btn = document.createElement('button');
+            btn.className = 'color-swatch';
+            btn.style.background = color;
+            btn.title = color;
+            btn.onclick = () => applyColorChoice(color);
+            return btn;
+        }
+        function buildColorPanelContent() {
+            const themeGrid = document.getElementById('colorPanelTheme');
+            themeGrid.innerHTML = '';
+            const columns = THEME_BASE_COLORS.map(generateThemeColumn);
+            for (let row = 0; row < 5; row++) {
+                for (let col = 0; col < 10; col++) {
+                    themeGrid.appendChild(makeSwatchBtn(columns[col][row]));
+                }
+            }
+            const standardRow = document.getElementById('colorPanelStandard');
+            standardRow.innerHTML = '';
+            STANDARD_COLORS.forEach(c => standardRow.appendChild(makeSwatchBtn(c)));
+        }
+        function getRecentColors() {
+            try { return JSON.parse(localStorage.getItem('richTextRecentColors') || '[]'); } catch (e) { return []; }
+        }
+        function addRecentColor(hex) {
+            let recent = getRecentColors().filter(c => c.toLowerCase() !== hex.toLowerCase());
+            recent.unshift(hex);
+            localStorage.setItem('richTextRecentColors', JSON.stringify(recent.slice(0, 12)));
+        }
+        function renderRecentColors() {
+            const recent = getRecentColors();
+            const section = document.getElementById('colorPanelRecentSection');
+            const row = document.getElementById('colorPanelRecent');
+            row.innerHTML = '';
+            if (recent.length === 0) { section.style.display = 'none'; return; }
+            section.style.display = 'block';
+            recent.forEach(c => row.appendChild(makeSwatchBtn(c)));
+        }
+
+        function positionFloatingPanel(panel, anchorBtn) {
+            panel.style.maxHeight = '';
+            panel.style.visibility = 'hidden';
+            panel.style.display = 'block';
+            const rect = anchorBtn.getBoundingClientRect();
+            const panelRect = panel.getBoundingClientRect();
+            const vw = window.innerWidth, vh = window.innerHeight;
+            let top = rect.bottom + 4;
+            if (top + panelRect.height > vh - 8) {
+                top = rect.top - panelRect.height - 4;
+                if (top < 8) {
+                    top = 8;
+                    panel.style.maxHeight = (vh - 16) + 'px';
+                }
+            }
+            let left = rect.left;
+            if (left + panelRect.width > vw - 8) left = vw - panelRect.width - 8;
+            if (left < 8) left = 8;
+            panel.style.top = top + 'px';
+            panel.style.left = left + 'px';
+            panel.style.visibility = 'visible';
+        }
+
+        function openColorPanel(btn, mode, targetId) {
+            const el = document.getElementById(targetId);
+            el.focus();
+            if (!ensureFormatSelection(targetId)) {
+                alert('請先選取要套用顏色的文字');
+                return;
+            }
+            const sel = window.getSelection();
+            savedRange = sel.getRangeAt(0).cloneRange();
+            colorPanelMode = mode;
+            colorPanelTargetId = targetId;
+            buildColorPanelContent();
+            renderRecentColors();
+            positionFloatingPanel(document.getElementById('colorPanel'), btn);
+        }
+
+        function closeColorPanel() {
+            document.getElementById('colorPanel').style.display = 'none';
+            savedRange = null;
+        }
+
+        function wrapSelectionWithStyle(cssProp, value) {
+            const sel = window.getSelection();
+            if (sel.rangeCount === 0) return;
+            const range = sel.getRangeAt(0);
+            const frag = range.extractContents();
+            const span = document.createElement('span');
+            span.style[cssProp] = value;
+            span.appendChild(frag);
+            range.insertNode(span);
+            sel.removeAllRanges();
+        }
+
+        function removeStyleFromSelection(cssProp) {
+            const sel = window.getSelection();
+            if (sel.rangeCount === 0) return;
+            const range = sel.getRangeAt(0);
+            const frag = range.extractContents();
+            const walker = document.createTreeWalker(frag, NodeFilter.SHOW_ELEMENT, null);
+            const spansToUnwrap = [];
+            let node;
+            while (node = walker.nextNode()) {
+                if (node.tagName === 'SPAN') {
+                    node.style[cssProp] = '';
+                    if (!node.getAttribute('style')) spansToUnwrap.push(node);
+                }
+            }
+            spansToUnwrap.forEach(span => {
+                const parent = span.parentNode;
+                while (span.firstChild) parent.insertBefore(span.firstChild, span);
+                parent.removeChild(span);
+            });
+            range.insertNode(frag);
+            sel.removeAllRanges();
+        }
+
+        function updateColorBar(targetId, mode, color) {
+            const prefix = targetId === 'noteContent' ? 'input' : 'edit';
+            const barId = mode === 'color' ? `${prefix}TextColorBar` : `${prefix}BgColorBar`;
+            const bar = document.getElementById(barId);
+            if (bar) bar.style.background = color;
+        }
+
+        function restoreSavedSelection(targetId) {
+            const el = document.getElementById(targetId);
+            el.focus();
+            const sel = window.getSelection();
+            sel.removeAllRanges();
+            if (savedRange) sel.addRange(savedRange);
+            return sel;
+        }
+
+        function applyColorChoice(value) {
+            if (!savedRange || !colorPanelTargetId) return;
+            const sel = restoreSavedSelection(colorPanelTargetId);
+            if (sel.rangeCount === 0) return;
+
+            if (value === 'auto') {
+                removeStyleFromSelection(colorPanelMode);
+            } else {
+                wrapSelectionWithStyle(colorPanelMode, value);
+                updateColorBar(colorPanelTargetId, colorPanelMode, value);
+            }
+            captureFormatSelection(colorPanelTargetId);
+            closeColorPanel();
+        }
+
+        function handleNativeColorPick(e) {
+            const color = e.target.value;
+            addRecentColor(color);
+            applyColorChoice(color);
+        }
+
+        // ===== Phase 3：核取方塊（□）與自動編號清單 =====
+        let numberingPanelTargetId = null;
+
+        // 在「該行最前面」插入清單標記文字（核取方塊或編號），若游標當時不在行首、
+        // 該行已有內容，仍會把標記插到行首，並讓游標回到原本相對於文字的位置
+        function insertLineMarkerAtFront(targetId, markerText) {
+            const el = document.getElementById(targetId);
+            el.focus();
+            const sel = window.getSelection();
+            if (sel.rangeCount === 0) { document.execCommand('insertText', false, markerText); return; }
+            if (!sel.isCollapsed) sel.collapseToStart();
+            const range = sel.getRangeAt(0);
+            if (!el.contains(range.startContainer)) { document.execCommand('insertText', false, markerText); return; }
+
+            const lineInfo = getCurrentLineText(el, range.startContainer, range.startOffset);
+            const prefixLen = lineInfo.linePrefix.length;
+
+            for (let i = 0; i < prefixLen; i++) sel.modify('move', 'backward', 'character');
+            document.execCommand('insertText', false, markerText);
+            for (let i = 0; i < prefixLen; i++) sel.modify('move', 'forward', 'character');
+        }
+
+        // 在游標（或選取範圍）處插入核取方塊符號
+        function insertChecklistMarker(targetId) {
+            insertLineMarkerAtFront(targetId, '□\u00A0');
+        }
+
+        function openNumberingPanel(btn, targetId) {
+            const el = document.getElementById(targetId);
+            el.focus();
+            numberingPanelTargetId = targetId;
+            document.getElementById('colorPanel').style.display = 'none';
+            positionFloatingPanel(document.getElementById('numberingPanel'), btn);
+        }
+
+        function closeNumberingPanel() {
+            document.getElementById('numberingPanel').style.display = 'none';
+            numberingPanelTargetId = null;
+        }
+
+        // 套用選擇的編號格式，於該行行首插入第一個編號
+        function applyNumberingFormat(type) {
+            if (!numberingPanelTargetId) { closeNumberingPanel(); return; }
+            const marker = type === 'abc' ? 'a.\u00A0' : (type === 'paren' ? '(1)\u00A0' : '1.\u00A0');
+            insertLineMarkerAtFront(numberingPanelTargetId, marker);
+            closeNumberingPanel();
+        }
+
+        // 走訪 contenteditable 內容，將 <br> 視為換行符 '\n'，回傳從頭到指定節點/位置為止的文字
+        function getTextWithBreaks(container, stopNode, stopOffset) {
+            let result = '';
+            let done = false;
+            function walk(node) {
+                if (done) return;
+                if (node.nodeType === 3) {
+                    if (node === stopNode) {
+                        result += node.textContent.slice(0, stopOffset);
+                        done = true;
+                    } else {
+                        result += node.textContent;
+                    }
+                    return;
+                }
+                if (node.nodeName === 'BR') {
+                    result += '\n';
+                    if (node === stopNode) done = true;
+                    return;
+                }
+                const children = node.childNodes;
+                for (let i = 0; i < children.length; i++) {
+                    if (node === stopNode && i === stopOffset) { done = true; return; }
+                    walk(children[i]);
+                    if (done) return;
+                }
+                if (node === stopNode && stopOffset >= children.length) done = true;
+            }
+            walk(container);
+            return result;
+        }
+
+        // 取得游標所在那一行的文字（游標前段、游標後段、整行）
+        function getCurrentLineText(el, caretNode, caretOffset) {
+            const beforeCaret = getTextWithBreaks(el, caretNode, caretOffset);
+            const fullText = getTextWithBreaks(el, el, el.childNodes.length);
+            const afterCaret = fullText.slice(beforeCaret.length);
+            const linePrefix = beforeCaret.split('\n').pop();
+            const lineSuffix = afterCaret.split('\n')[0];
+            return { linePrefix, lineSuffix, fullLine: linePrefix + lineSuffix };
+        }
+
+        // 偵測一行開頭是否為核取方塊或編號清單標記
+        function matchListMarker(text) {
+            // 空白字元可能是一般空格，也可能被瀏覽器轉成不斷行空格（&nbsp;），兩種都要接受
+            const patterns = [
+                { type: 'checkbox', regex: /^□[ \u00A0]/ },
+                { type: 'abc', regex: /^([a-zA-Z])\.[ \u00A0]/ },
+                { type: 'paren', regex: /^\((\d+)\)[ \u00A0]/ },
+                { type: 'arabic', regex: /^(\d+)\.[ \u00A0]/ }
+            ];
+            for (const p of patterns) {
+                const m = text.match(p.regex);
+                if (m) return { type: p.type, text: m[0], match: m };
+            }
+            return null;
+        }
+
+        // 根據目前的清單標記，算出下一行該接續的標記
+        function getNextMarker(marker) {
+            switch (marker.type) {
+                case 'checkbox':
+                    return '□\u00A0';
+                case 'abc': {
+                    const letter = marker.match[1];
+                    const isUpper = letter === letter.toUpperCase();
+                    let code = letter.toLowerCase().charCodeAt(0) + 1;
+                    if (code > 122) code = 97; // 超過 z 就回到 a
+                    let next = String.fromCharCode(code);
+                    if (isUpper) next = next.toUpperCase();
+                    return next + '.\u00A0';
+                }
+                case 'paren': {
+                    const num = parseInt(marker.match[1], 10) + 1;
+                    return '(' + num + ')\u00A0';
+                }
+                case 'arabic': {
+                    const num = parseInt(marker.match[1], 10) + 1;
+                    return num + '.\u00A0';
+                }
+            }
+        }
+
+        // 刪除目前這一行、從行首到游標為止的內容（用來移除清單標記）
+        function removeLinePrefixAtCaret(charCount) {
+            const sel = window.getSelection();
+            for (let i = 0; i < charCount; i++) {
+                sel.modify('extend', 'backward', 'character');
+            }
+            document.execCommand('delete', false, null);
+        }
+
+        // 在核取方塊 / 編號清單中按下 Enter 時的接續或結束行為
+        function handleListEnterKey(e, targetId) {
+            if (e.key !== 'Enter' || e.shiftKey) return;
+            const el = document.getElementById(targetId);
+            const sel = window.getSelection();
+            if (sel.rangeCount === 0 || !sel.isCollapsed) return;
+            const range = sel.getRangeAt(0);
+            if (!el.contains(range.startContainer)) return;
+
+            const lineInfo = getCurrentLineText(el, range.startContainer, range.startOffset);
+            const marker = matchListMarker(lineInfo.fullLine);
+            if (!marker) return; // 非清單行，交給預設 Enter 行為
+
+            e.preventDefault();
+
+            const contentAfterMarker = lineInfo.fullLine.slice(marker.text.length).trim();
+            if (contentAfterMarker === '') {
+                // 該行只有標記、沒有其他內容：按 Enter 直接刪除標記，退出清單
+                removeLinePrefixAtCaret(lineInfo.linePrefix.length);
+            } else {
+                // 該行已輸入內容：換行並接續下一個標記
+                const nextMarker = getNextMarker(marker);
+                document.execCommand('insertHTML', false, '<br>' + nextMarker);
+            }
+        }
+
+        document.addEventListener('click', function(e) {
+            const colorPanel = document.getElementById('colorPanel');
+            if (colorPanel && colorPanel.style.display === 'block' && !colorPanel.contains(e.target) && !e.target.closest('.color-swatch-btn')) {
+                closeColorPanel();
+            }
+            const numberingPanelEl = document.getElementById('numberingPanel');
+            if (numberingPanelEl && numberingPanelEl.style.display === 'block' && !numberingPanelEl.contains(e.target) && !e.target.closest('.numbering-trigger-btn')) {
+                closeNumberingPanel();
+            }
+        });
+
+        // 即時追蹤兩個內容欄位（新增／修改）目前反選的文字範圍，
+        // 讓格式指令（B/I/U/顏色/連結）即使被瀏覽器收合選取範圍，也能接續套用在同一段反選文字上
+        ['noteContent', 'editContent'].forEach(function(id) {
+            const el = document.getElementById(id);
+            if (!el) return;
+            // 使用者直接點進文字內容（而非透過工具列按鈕）時，視為新的操作意圖，清除舊的反選紀錄
+            el.addEventListener('mousedown', function() { delete formatSelectionOffsets[id]; });
+            el.addEventListener('touchstart', function() { delete formatSelectionOffsets[id]; });
+        });
+        document.addEventListener('selectionchange', function() {
+            ['noteContent', 'editContent'].forEach(function(id) {
+                const el = document.getElementById(id);
+                if (!el) return;
+                const sel = window.getSelection();
+                if (sel.rangeCount === 0 || sel.isCollapsed) return;
+                const range = sel.getRangeAt(0);
+                if (el.contains(range.startContainer) && el.contains(range.endContainer)) {
+                    const offsets = getSelectionOffsets(el);
+                    if (offsets && offsets.start !== offsets.end) formatSelectionOffsets[id] = offsets;
+                }
+            });
+        });
+
+        function sanitizeRichHtml(html) {
+            const allowedTags = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'BR', 'SPAN', 'A', 'DIV', 'IMG']);
+            const container = document.createElement('div');
+            container.innerHTML = html;
+
+            function clean(node) {
+                [...node.childNodes].forEach(child => {
+                    if (child.nodeType === 3) return; // 文字節點，保留
+                    if (child.nodeType !== 1 || !allowedTags.has(child.tagName)) {
+                        // 不是允許的標籤：保留裡面的文字/子節點，拿掉標籤本身
+                        while (child.firstChild) node.insertBefore(child.firstChild, child);
+                        node.removeChild(child);
+                        return;
+                    }
+                    // 允許的標籤：清掉不需要的屬性
+                    [...child.attributes].forEach(attr => {
+                        if (child.tagName === 'SPAN' && attr.name === 'style') {
+                            const allowedStyle = [];
+                            const colorMatch = attr.value.match(/(?:^|;)\s*color\s*:\s*([^;]+)/i);
+                            const bgMatch = attr.value.match(/background-color\s*:\s*([^;]+)/i);
+                            if (colorMatch) allowedStyle.push(`color:${colorMatch[1].trim()}`);
+                            if (bgMatch) allowedStyle.push(`background-color:${bgMatch[1].trim()}`);
+                            if (allowedStyle.length) child.setAttribute('style', allowedStyle.join(';'));
+                            else child.removeAttribute('style');
+                        } else if (child.tagName === 'A' && attr.name === 'href') {
+                            // 保留
+                        } else if (child.tagName === 'IMG' && attr.name === 'src') {
+                            // 保留
+                        } else if (child.tagName === 'IMG' && (attr.name === 'data-draw' || attr.name === 'data-w')) {
+                            // 保留（手寫圖片標記）
+                        } else {
+                            child.removeAttribute(attr.name);
+                        }
+                    });
+                    if (child.tagName === 'A') {
+                        child.setAttribute('target', '_blank');
+                        child.setAttribute('rel', 'noopener noreferrer');
+                    }
+                    if (child.tagName === 'IMG') {
+                        const src = child.getAttribute('src') || '';
+                        if (!/^https?:\/\//i.test(src)) { node.removeChild(child); return; }
+                        child.setAttribute('class', child.getAttribute('data-draw') ? 'note-img inline-note-img inline-draw-img' : 'note-img inline-note-img');
+                        const drawW = parseInt(child.getAttribute('data-w'), 10);
+                        if (child.getAttribute('data-draw') && drawW > 0) child.setAttribute('style', 'width:' + Math.min(drawW, 2000) + 'px;');
+                    }
+                    clean(child);
+                });
+            }
+            clean(container);
+            return container.innerHTML;
+        }
+
+        // 讓富文字筆記的「第一行」維持加粗（第一個換行 <br> 或區塊 <div> 之前的內容）
+        function boldFirstLineRich(html) {
+            const container = document.createElement('div');
+            container.innerHTML = html;
+
+            function isBlankText(node) {
+                return node.nodeType === 3 && node.textContent.replace(/[\s\u00A0]/g, '') === '';
+            }
+            function wrapFirstLine(parent) {
+                let node = parent.firstChild;
+                while (node) {
+                    if (node.nodeName === 'BR' || isBlankText(node)) { node = node.nextSibling; continue; }
+                    if (node.nodeName === 'DIV') {
+                        if (wrapFirstLine(node)) return true;
+                        node = node.nextSibling;
+                        continue;
+                    }
+                    const span = document.createElement('span');
+                    span.className = 'first-line-bold';
+                    parent.insertBefore(span, node);
+                    let cur = node;
+                    while (cur && cur.nodeName !== 'BR' && cur.nodeName !== 'DIV') {
+                        const next = cur.nextSibling;
+                        span.appendChild(cur);
+                        cur = next;
+                    }
+                    return true;
+                }
+                return false;
+            }
+            wrapFirstLine(container);
+            return container.innerHTML;
+        }
+
+        function autoLinkPlainUrls(html) {
+            const container = document.createElement('div');
+            container.innerHTML = html;
+            const urlRegex = /((https?:\/\/|www\.)[^\s<]+)/gi;
+
+            function isInsideLink(node) {
+                let p = node.parentNode;
+                while (p) {
+                    if (p.nodeType === 1 && p.tagName === 'A') return true;
+                    p = p.parentNode;
+                }
+                return false;
+            }
+
+            function walk(node) {
+                [...node.childNodes].forEach(child => {
+                    if (child.nodeType === 3) {
+                        if (isInsideLink(child)) return;
+                        const text = child.textContent;
+                        urlRegex.lastIndex = 0;
+                        if (!urlRegex.test(text)) return;
+                        urlRegex.lastIndex = 0;
+                        const frag = document.createDocumentFragment();
+                        let lastIndex = 0, match;
+                        while ((match = urlRegex.exec(text)) !== null) {
+                            if (match.index > lastIndex) frag.appendChild(document.createTextNode(text.substring(lastIndex, match.index)));
+                            let href = match[0];
+                            if (!/^https?:\/\//i.test(href)) href = 'https://' + href;
+                            const a = document.createElement('a');
+                            a.setAttribute('href', href);
+                            a.textContent = match[0];
+                            frag.appendChild(a);
+                            lastIndex = match.index + match[0].length;
+                        }
+                        if (lastIndex < text.length) frag.appendChild(document.createTextNode(text.substring(lastIndex)));
+                        child.parentNode.replaceChild(frag, child);
+                    } else if (child.nodeType === 1) {
+                        walk(child);
+                    }
+                });
+            }
+            walk(container);
+            return container.innerHTML;
+        }
+
+        function stripTags(html) {
+            const div = document.createElement('div');
+            div.innerHTML = html;
+            return div.textContent || '';
+        }
+
+        function handleKeywordsKeydown(e) {
+            if (e.key === 'Enter') {
+                saveNote();
+            }
+        }
+
+        dbCat.on('value', (snapshot) => {
+            const data = snapshot.val();
+            categories = data ? Object.values(data) : [];
+            renderCategorySelects();
+        });
+
+        // 核心資料流程：偵測是否進入分享模式
+        db.on('value', (snapshot) => {
+            const data = snapshot.val();
+            let rawNotes = data ? Object.values(data) : [];
+            
+            if (shareId) {
+                // 【分享模式】隱藏控制區與載入按鈕
+                document.getElementById('mainHeader').style.display = 'none';
+                document.getElementById('loadMoreZone').style.display = 'none';
+                
+                // 只留下該筆符合 ID 的物件
+                const sharedTarget = rawNotes.find(n => n.id === shareId);
+                notes = sharedTarget ? [sharedTarget] : [];
+            } else {
+                // 【正常模式】
+                notes = rawNotes.sort((a, b) => {
+                    const aPinned = a.isPinned ? 1 : 0;
+                    const bPinned = b.isPinned ? 1 : 0;
+                    if (aPinned !== bPinned) return bPinned - aPinned;
+                    return b.id.localeCompare(a.id);
+                });
+            }
+
+            const cloudNoteCount = notes.filter(n => !isReminderNote(n)).length;
+            document.getElementById('noteCountDisplay').innerText = `${cloudNoteCount} ${cloudNoteCount === 1 ? 'note' : 'notes'}`;
+            renderCategorySelects();
+            renderSecretaryList();
+            renderCalendarIfOpen();
+            onSearchInput(); 
+        });
+
+        // 分享按鈕點擊觸發複製網址
+        function shareNoteLink(id) {
+            const baseUrl = window.location.href.split('?')[0];
+            const shareUrl = `${baseUrl}?share=${id}`;
+            navigator.clipboard.writeText(shareUrl).then(() => {
+                alert('分享網址已複製');
+            }).catch(err => {
+                alert('無法自動複製，請手動複製此網址：' + shareUrl);
+            });
+        }
+
+        // ===== 個人秘書（提醒清單）相關 =====
+        let secretaryExpanded = false;
+        let secretaryHidden = localStorage.getItem('secretaryHidden') === 'true';
+        let secretaryOrder = [];   // 使用者自訂的排序（存放筆記 id，同步在 Firebase）
+
+        function isReminderNote(n) {
+            return !!(n.remindAt || n.extraRemindAt);
+        }
+
+        // 已結束：沒有重複提醒，且主要／提前通知的日期都早於今天（當天的待辦會留到當天結束，隔天才移除）
+        // 每天、每週、每月重複提醒的，一直保留
+        function secretaryNoteEnded(n, todayStr) {
+            if ((n.repeat && n.repeat !== 'none') || (n.extraRepeat && n.extraRepeat !== 'none')) return false;
+            const last = [n.remindAt, n.extraRemindAt].filter(Boolean).map(x => x.slice(0, 10)).sort().pop();
+            return !!last && last < todayStr;
+        }
+
+        function getSecretaryNotes() {
+            const todayStr = calDateStr(new Date());
+            return notes.filter(n => isReminderNote(n) && !secretaryNoteEnded(n, todayStr)).sort((a, b) => {
+                // 已手動排序過的，依自訂順序；尚未排序的（例如新建立的）排在後面，並依通知時間排列
+                const aPos = secretaryOrder.indexOf(a.id);
+                const bPos = secretaryOrder.indexOf(b.id);
+                if (aPos !== -1 && bPos !== -1) return aPos - bPos;
+                if (aPos !== -1) return -1;
+                if (bPos !== -1) return 1;
+                const aTime = new Date(a.remindAt || a.extraRemindAt).getTime();
+                const bTime = new Date(b.remindAt || b.extraRemindAt).getTime();
+                return aTime - bTime;
+            });
+        }
+
+        function formatReminderBadge(iso, repeat) {
+            if (!iso) return '';
+            const d = new Date(iso);
+            if (isNaN(d.getTime())) return '';
+            const weekDays = ['日', '一', '二', '三', '四', '五', '六'];
+            const mm = d.getMonth() + 1;
+            const dd = d.getDate();
+            const hh = String(d.getHours()).padStart(2, '0');
+            const mi = String(d.getMinutes()).padStart(2, '0');
+            const wd = weekDays[d.getDay()];
+            const repeatMap = { daily: '每天', weekly: '每週', monthly: '每月' };
+            const repeatLabel = repeatMap[repeat] || '';
+            return `${mm}/${dd}(${wd}) ${hh}:${mi}${repeatLabel ? `<span class="reminder-badge-tag">${repeatLabel}</span>` : ''}`;
+        }
+
+        function secretaryNoteIsMultiline(note) {
+            if (!note) return false;
+            let c = (note.content || '').trim();
+            if (note.richText) {
+                c = c.replace(/(<br\s*\/?>|\s)+$/i, '');
+                return /<br|<div/i.test(c);
+            }
+            return c.indexOf('\n') !== -1;
+        }
+
+        function buildSecretaryItemHtml(note) {
+            let finalBodyHtml;
+            if (note.richText) {
+                finalBodyHtml = boldFirstLineRich(sanitizeRichHtml(note.content));
+            } else {
+                const highlightedContent = highlightText(secretaryTitleWithIcon(note), '');
+                const linkResult = processContentLinks(highlightedContent);
+                finalBodyHtml = parseTodoListHtml(linkResult.html, note.id);
+            }
+            const mainBadge = note.remindAt ? `<span class="reminder-badge main">⏰ ${formatReminderBadge(note.remindAt, note.repeat)}</span>` : '';
+            const extraBadge = note.extraRemindAt ? `<span class="reminder-badge extra">⏳ ${formatReminderBadge(note.extraRemindAt, note.extraRepeat)}</span>` : '';
+            return `
+                <div class="secretary-item" data-id="${note.id}" ondblclick="openEditModal('${note.id}')">
+                    <button class="secretary-delete" onclick="event.stopPropagation(); deleteNote('${note.id}')" title="刪除">×</button>
+                    <div class="secretary-badges">${mainBadge}${extraBadge}</div>
+                    <div class="secretary-content${note.richText ? ' rich' : ''}">${finalBodyHtml}</div>
+                </div>`;
+        }
+
+        function renderSecretaryList() {
+            if (secDrag && secDrag.active) return; // 拖曳中先不重繪，放開後再更新
+            const section = document.getElementById('secretarySection');
+            const showBtn = document.getElementById('showSecretaryBtn');
+            const listEl = document.getElementById('secretaryList');
+            const divider = document.getElementById('secretaryDivider');
+            const titleEl = document.getElementById('secretaryTitle');
+            const items = getSecretaryNotes();
+
+            if (!notes.some(isReminderNote)) {
+                section.style.display = 'none';
+                showBtn.style.display = 'none';
+                divider.style.display = 'none';
+                return;
+            }
+
+            titleEl.innerText = `Secretary - ${items.length} ${items.length === 1 ? 'memo' : 'memos'}`;
+
+            if (secretaryHidden) {
+                section.style.display = 'none';
+                showBtn.style.display = 'block';
+                divider.style.display = 'none';
+                return;
+            }
+
+            section.style.display = 'block';
+            showBtn.style.display = 'none';
+            divider.style.display = 'block';
+
+            const displayItems = secretaryExpanded ? items : items.slice(0, 1);
+            let html = displayItems.map(buildSecretaryItemHtml).join('');
+            // 多筆，或只有一筆但內容有多行時，都要有展開/收合鈕
+            const needToggle = items.length > 1 || secretaryNoteIsMultiline(items[0]);
+            if (needToggle) {
+                html += secretaryExpanded
+                    ? `<button class="secretary-collapse-btn" onclick="toggleSecretaryExpand()">🔼</button>`
+                    : `<button class="secretary-collapse-btn" onclick="toggleSecretaryExpand()">🔽</button>`;
+            }
+            listEl.className = secretaryExpanded ? '' : 'secretary-collapsed';
+            listEl.innerHTML = html;
+        }
+
+        function toggleSecretaryExpand() {
+            secretaryExpanded = !secretaryExpanded;
+            renderSecretaryList();
+        }
+
+        function toggleSecretaryHidden() {
+            secretaryHidden = !secretaryHidden;
+            localStorage.setItem('secretaryHidden', secretaryHidden ? 'true' : 'false');
+            renderSecretaryList();
+        }
+
+
+        // 同步自訂排序（跨裝置）
+        dbSettings.child('secretaryOrder').on('value', (snap) => {
+            const v = snap.val();
+            secretaryOrder = Array.isArray(v) ? v : (v ? Object.values(v) : []);
+            renderSecretaryList();
+        });
+
+        // ===== 個人秘書：長按拖曳排序（手機長按、電腦滑鼠按住皆可）=====
+        const SEC_LONG_PRESS_MS = 400;
+        const SEC_MOVE_TOLERANCE = 8;
+        let secDrag = null;            // { item, startX, startY, lastY, active, timer }
+        let secAutoScrollTimer = null;
+        let secLastTouchTime = 0;
+
+        function secOnPress(e, x, y) {
+            const target = e.target;
+            if (!target || !target.closest) return;
+            if (target.closest('button, a, input, textarea, select, .yt-preview-container')) return;
+            const item = target.closest('.secretary-item');
+            if (!item) return;
+            if (document.querySelectorAll('#secretaryList .secretary-item').length < 2) return;
+            secDragReset();
+            secDrag = { item: item, startX: x, startY: y, lastY: y, active: false, timer: null };
+            secDrag.timer = setTimeout(secDragActivate, SEC_LONG_PRESS_MS);
+        }
+
+        function secDragActivate() {
+            if (!secDrag) return;
+            secDrag.timer = null;
+            secDrag.active = true;
+            secDrag.item.classList.add('sec-dragging');
+            document.body.classList.add('sec-no-select');
+            const sel = window.getSelection && window.getSelection();
+            if (sel) sel.removeAllRanges();
+            if (navigator.vibrate) { try { navigator.vibrate(30); } catch (err) {} }
+            secAutoScrollTimer = setInterval(secAutoScroll, 16);
+        }
+
+        function secOnMove(x, y) {
+            if (!secDrag) return;
+            if (!secDrag.active) {
+                // 還沒進入拖曳就移動太多 → 視為一般捲動，取消長按
+                if (Math.abs(x - secDrag.startX) > SEC_MOVE_TOLERANCE || Math.abs(y - secDrag.startY) > SEC_MOVE_TOLERANCE) secDragReset();
+                return;
+            }
+            secDrag.lastY = y;
+            secReorderByY(y);
+        }
+
+        function secReorderByY(y) {
+            if (!secDrag || !secDrag.active) return;
+            const list = document.getElementById('secretaryList');
+            const dragged = secDrag.item;
+            const others = Array.from(list.querySelectorAll('.secretary-item')).filter(el => el !== dragged);
+            let before = null;
+            for (const el of others) {
+                const r = el.getBoundingClientRect();
+                if (y < r.top + r.height / 2) { before = el; break; }
+            }
+            if (before) {
+                if (dragged.nextElementSibling !== before) list.insertBefore(dragged, before);
+            } else if (others.length > 0) {
+                const last = others[others.length - 1];
+                if (last.nextElementSibling !== dragged) list.insertBefore(dragged, last.nextSibling);
+            }
+        }
+
+        function secAutoScroll() {
+            if (!secDrag || !secDrag.active) return;
+            const header = document.getElementById('mainHeader');
+            const topEdge = (header && header.style.display !== 'none' ? header.getBoundingClientRect().bottom : 0) + 30;
+            const bottomEdge = window.innerHeight - 60;
+            const y = secDrag.lastY;
+            let dy = 0;
+            if (y < topEdge) dy = -10;
+            else if (y > bottomEdge) dy = 10;
+            if (dy !== 0) {
+                window.scrollBy(0, dy);
+                secReorderByY(y);
+            }
+        }
+
+        function secDragReset() {
+            if (!secDrag) return;
+            if (secDrag.timer) clearTimeout(secDrag.timer);
+            if (secAutoScrollTimer) { clearInterval(secAutoScrollTimer); secAutoScrollTimer = null; }
+            secDrag.item.classList.remove('sec-dragging');
+            document.body.classList.remove('sec-no-select');
+            secDrag = null;
+        }
+
+        function secOnRelease() {
+            if (!secDrag) return;
+            const wasActive = secDrag.active;
+            if (wasActive) {
+                const ids = Array.from(document.querySelectorAll('#secretaryList .secretary-item')).map(el => el.dataset.id);
+                secretaryOrder = ids;
+                dbSettings.child('secretaryOrder').set(ids);
+            }
+            secDragReset();
+            if (wasActive) renderSecretaryList();
+        }
+
+        function initSecretaryDrag() {
+            const list = document.getElementById('secretaryList');
+
+            list.addEventListener('touchstart', (e) => {
+                secLastTouchTime = Date.now();
+                if (e.touches.length !== 1) { secDragReset(); return; }
+                const t = e.touches[0];
+                secOnPress(e, t.clientX, t.clientY);
+            }, { passive: true });
+            list.addEventListener('touchmove', (e) => {
+                secLastTouchTime = Date.now();
+                if (!secDrag) return;
+                if (secDrag.active && e.cancelable) e.preventDefault(); // 拖曳中不要讓頁面跟著捲動
+                const t = e.touches[0];
+                secOnMove(t.clientX, t.clientY);
+            }, { passive: false });
+            list.addEventListener('touchend', () => { secLastTouchTime = Date.now(); secOnRelease(); });
+            list.addEventListener('touchcancel', () => { secLastTouchTime = Date.now(); secOnRelease(); });
+
+            list.addEventListener('mousedown', (e) => {
+                if (e.button !== 0 || Date.now() - secLastTouchTime < 800) return; // 略過觸控後瀏覽器補發的滑鼠事件
+                secOnPress(e, e.clientX, e.clientY);
+            });
+            window.addEventListener('mousemove', (e) => secOnMove(e.clientX, e.clientY));
+            window.addEventListener('mouseup', secOnRelease);
+
+            // 長按時不要跳出系統選單
+            list.addEventListener('contextmenu', (e) => { if (secDrag) e.preventDefault(); });
+        }
+        initSecretaryDrag();
+
+        // 跨過午夜（或切回這個分頁）時，把已過期的待辦移出 Secretary 清單
+        let secretaryDayKey = calDateStr(new Date());
+        function secretaryCheckNewDay() {
+            const k = calDateStr(new Date());
+            if (k !== secretaryDayKey) { secretaryDayKey = k; renderSecretaryList(); }
+        }
+        setInterval(secretaryCheckNewDay, 60000);
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) secretaryCheckNewDay(); });
+
+        // ===== 個人秘書：月曆／周曆（只用在 Secretary 待辦事項，一般筆記不適用）=====
+        let secretaryOnlyInput = false;      // 從月曆點日期新增時，新增視窗只開放「Secretary」分類
+        let calMode = 'month';               // 'month' 月曆；'week' 周曆
+        let calAnchor = new Date();          // 目前顯示的月份／週所依據的日期
+        let calDetailDate = null;            // 月曆中，目前展開查看內容的日期
+        const CAL_WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
+        const CAL_ICONS = ['🍀', '🏖️', '🏕️', '🍴', '🍻', '💸'];   // 可選的標示圖案；沒有選過的待辦一律用第一個 🍀
+        // 一天的圖案（不重複，最多 3 個）
+        function calIconsHtml(memos) {
+            const seen = [];
+            memos.forEach(n => {
+                const ic = CAL_ICONS.indexOf(n.icon) >= 0 ? n.icon : CAL_ICONS[0];
+                if (seen.indexOf(ic) < 0) seen.push(ic);
+            });
+            return seen.slice(0, 3).join('');
+        }
+
+        // ----- 農曆（2020～2100）：每年 [初一的國政月, 日, 閏月(0=無), 各月大小(位元：1=30天、0=29天，閏月依序排在該月之後)] -----
+        const CAL_LUNAR_TABLE = {
+            2020:[1,25,4,0x152e], 2021:[2,12,0,0x556], 2022:[2,1,0,0xab5], 2023:[1,22,2,0x15b2],
+            2024:[2,10,0,0x6d2], 2025:[1,29,6,0xea5], 2026:[2,17,0,0x725], 2027:[2,6,0,0x64b],
+            2028:[1,26,5,0xc97], 2029:[2,13,0,0xcab], 2030:[2,3,0,0x55a], 2031:[1,23,3,0xad6],
+            2032:[2,11,0,0xb69], 2033:[1,31,11,0x1752], 2034:[2,19,0,0xb52], 2035:[2,8,0,0xb25],
+            2036:[1,28,6,0x1a4b], 2037:[2,15,0,0xa4b], 2038:[2,4,0,0x4ab], 2039:[1,24,5,0x55b],
+            2040:[2,12,0,0x5ad], 2041:[2,1,0,0xb6a], 2042:[1,22,2,0x1b52], 2043:[2,10,0,0xd92],
+            2044:[1,30,7,0x1d25], 2045:[2,17,0,0xd25], 2046:[2,6,0,0xa55], 2047:[1,26,5,0x14ad],
+            2048:[2,14,0,0x4b6], 2049:[2,2,0,0x5b5], 2050:[1,23,3,0xdaa], 2051:[2,11,0,0xec9],
+            2052:[2,1,8,0x1e92], 2053:[2,19,0,0xe92], 2054:[2,8,0,0xd26], 2055:[1,28,6,0xa56],
+            2056:[2,15,0,0xa57], 2057:[2,4,0,0x4d6], 2058:[1,24,4,0x6d5], 2059:[2,12,0,0x755],
+            2060:[2,2,0,0x749], 2061:[1,21,3,0xe93], 2062:[2,9,0,0x693], 2063:[1,29,7,0x152b],
+            2064:[2,17,0,0x52b], 2065:[2,5,0,0xa5b], 2066:[1,26,5,0x155a], 2067:[2,14,0,0x56a],
+            2068:[2,3,0,0xb65], 2069:[1,23,4,0x174a], 2070:[2,11,0,0xb4a], 2071:[1,31,8,0x1a95],
+            2072:[2,19,0,0xa95], 2073:[2,7,0,0x52d], 2074:[1,27,6,0xaad], 2075:[2,15,0,0xab5],
+            2076:[2,5,0,0x5aa], 2077:[1,24,4,0xba5], 2078:[2,12,0,0xda5], 2079:[2,2,0,0xd4a],
+            2080:[1,22,3,0x1c95], 2081:[2,9,0,0xc96], 2082:[1,29,7,0x194e], 2083:[2,17,0,0x556],
+            2084:[2,6,0,0xab5], 2085:[1,26,5,0x15b2], 2086:[2,14,0,0x6d2], 2087:[2,3,0,0xea5],
+            2088:[1,24,4,0xe4a], 2089:[2,10,0,0x68b], 2090:[1,30,8,0xc97], 2091:[2,18,0,0x4ab],
+            2092:[2,7,0,0x55b], 2093:[1,27,6,0xad6], 2094:[2,15,0,0xb6a], 2095:[2,5,0,0x752],
+            2096:[1,25,4,0x1725], 2097:[2,12,0,0xb45], 2098:[2,1,0,0xa8b], 2099:[1,21,2,0x149b],
+            2100:[2,9,0,0x4ab]
+        };
+        const CAL_LUNAR_DAYS = ['', '初一', '初二', '初三', '初四', '初五', '初六', '初七', '初八', '初九', '初十', '十一', '十二', '十三', '十四', '十五', '十六', '十七', '十八', '十九', '二十', '廿一', '廿二', '廿三', '廿四', '廿五', '廿六', '廿七', '廿八', '廿九', '三十'];
+        const CAL_LUNAR_MONTHS = ['', '正月', '二月', '三月', '四月', '五月', '六月', '七月', '八月', '九月', '十月', '十一月', '臘月'];
+
+        // 國曆 → 農曆；超出資料範圍回傳 null
+        function calLunarInfo(y, m, d) {
+            const t = Date.UTC(y, m - 1, d);
+            let ly = y, row = CAL_LUNAR_TABLE[ly];
+            if (!row) return null;
+            let start = Date.UTC(ly, row[0] - 1, row[1]);
+            if (t < start) {
+                ly = y - 1; row = CAL_LUNAR_TABLE[ly];
+                if (!row) return null;
+                start = Date.UTC(ly, row[0] - 1, row[1]);
+            }
+            let off = Math.round((t - start) / 86400000);
+            const leap = row[2], n = leap ? 13 : 12;
+            for (let i = 0; i < n; i++) {
+                const len = ((row[3] >> i) & 1) ? 30 : 29;
+                if (off < len) {
+                    let month, isLeap = false;
+                    if (leap && i === leap) { month = leap; isLeap = true; }
+                    else if (leap && i > leap) month = i;
+                    else month = i + 1;
+                    return { month: month, leap: isLeap, day: off + 1 };
+                }
+                off -= len;
+            }
+            return null;
+        }
+
+        // 顯示在格子右下角的文字：初一顯示月份（如「十月」），其餘顯示日（如「初三」）
+        function calLunarText(d) {
+            const info = calLunarInfo(d.getFullYear(), d.getMonth() + 1, d.getDate());
+            if (!info) return '';
+            if (info.day === 1) return (info.leap ? '閏' : '') + CAL_LUNAR_MONTHS[info.month];
+            return CAL_LUNAR_DAYS[info.day];
+        }
+
+        // ----- 台灣國定假日（含補假、連續假期中的例假日），依行政院人事行政總處公告的辦公日曆表 -----
+        // 目前收錄：115 年（2026）、116 年（2027，含 117 年元旦補假）。之後年度公告後再補上。
+        const CAL_HOLIDAY_RANGES = [
+            ['2026-01-01', '2026-01-01', '元旦'],
+            ['2026-02-14', '2026-02-22', '春節連假'],
+            ['2026-02-27', '2026-03-01', '和平紀念日連假'],
+            ['2026-04-03', '2026-04-06', '兒童節、清明節連假'],
+            ['2026-05-01', '2026-05-03', '勞動節連假'],
+            ['2026-06-19', '2026-06-21', '端午節連假'],
+            ['2026-09-25', '2026-09-28', '中秋節、教師節連假'],
+            ['2026-10-09', '2026-10-11', '國慶日連假'],
+            ['2026-10-24', '2026-10-26', '光復節連假'],
+            ['2026-12-25', '2026-12-27', '行憲紀念日連假'],
+            ['2027-01-01', '2027-01-03', '元旦連假'],
+            ['2027-02-04', '2027-02-10', '春節連假'],
+            ['2027-02-27', '2027-03-01', '和平紀念日連假'],
+            ['2027-04-03', '2027-04-06', '兒童節、清明節連假'],
+            ['2027-04-30', '2027-05-02', '勞動節連假'],
+            ['2027-06-09', '2027-06-09', '端午節'],
+            ['2027-09-15', '2027-09-15', '中秋節'],
+            ['2027-09-28', '2027-09-28', '教師節'],
+            ['2027-10-09', '2027-10-11', '國慶日連假'],
+            ['2027-10-23', '2027-10-25', '光復節連假'],
+            ['2027-12-24', '2027-12-26', '行憲紀念日連假'],
+            ['2027-12-31', '2028-01-02', '元旦連假']
+        ];
+        const CAL_HOLIDAYS = (function () {
+            const map = {};
+            CAL_HOLIDAY_RANGES.forEach(r => {
+                let d = calParseDate(r[0]);
+                const end = calParseDate(r[1]);
+                while (d <= end) {
+                    map[calDateStr(d)] = r[2];
+                    d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
+                }
+            });
+            return map;
+        })();
+
+        // 待辦標題最前面顯示所選的圖案（沒選過的一律 🍀）；標題原本就是以 emoji 開頭（自己輸入的）就不重複加
+        let SECRETARY_LEADING_EMOJI_RE = null;
+        try { SECRETARY_LEADING_EMOJI_RE = new RegExp('^\\s*[\\p{Extended_Pictographic}\\p{Regional_Indicator}]', 'u'); } catch (e) {}
+        function calNoteIcon(n) { return CAL_ICONS.indexOf(n.icon) >= 0 ? n.icon : CAL_ICONS[0]; }
+        function secretaryTitleWithIcon(note) {
+            const text = note.content || '';
+            if (SECRETARY_LEADING_EMOJI_RE && SECRETARY_LEADING_EMOJI_RE.test(text)) return text;
+            return calNoteIcon(note) + text;
+        }
+
+        function calPad(n) { return String(n).padStart(2, '0'); }
+        function calDateStr(d) { return d.getFullYear() + '-' + calPad(d.getMonth() + 1) + '-' + calPad(d.getDate()); }
+        function calParseDate(ds) { const p = ds.split('-').map(Number); return new Date(p[0], p[1] - 1, p[2]); }
+
+        // 以「主要通知」整理待辦事項（提前通知不放進月曆）：
+        //   單次 → 只標記錄的那一天；每月 → 每個月的同一天都標；每天、每週 → 不標
+        function calMemoMap() {
+            const byDate = {}, monthly = [];
+            notes.forEach(n => {
+                if (!n.remindAt || n.remindAt.length < 10) return;
+                const rep = n.repeat || 'none';
+                if (rep === 'daily' || rep === 'weekly') return;
+                if (rep === 'monthly') { monthly.push(n); return; }
+                const key = n.remindAt.slice(0, 10);
+                if (!byDate[key]) byDate[key] = [];
+                byDate[key].push(n);
+            });
+            return { byDate: byDate, monthly: monthly };
+        }
+
+        // 某一天要顯示的待辦；每月的從「記錄的那個月」開始，之後每個月同一天都有（當月沒有該日，例如 31 號，就標在月底）
+        function calMemosOn(map, ds) {
+            const list = (map.byDate[ds] || []).slice();
+            const p = ds.split('-').map(Number);
+            const dim = new Date(p[0], p[1], 0).getDate();
+            map.monthly.forEach(n => {
+                const start = n.remindAt.slice(0, 10);
+                if (ds < start) return;
+                const day = parseInt(start.slice(8, 10), 10);
+                if (p[2] === day || (day > dim && p[2] === dim)) list.push(n);
+            });
+            list.sort((a, b) => a.remindAt.slice(11).localeCompare(b.remindAt.slice(11)));
+            return list;
+        }
+
+        function openCalendar() {
+            calMode = 'month';
+            calAnchor = new Date();
+            calDetailDate = null;
+            document.getElementById('calendarOverlay').style.display = 'flex';
+            document.body.style.overflow = 'hidden';
+            renderCalendar();
+        }
+
+        function closeCalendar() {
+            document.getElementById('calendarOverlay').style.display = 'none';
+            document.body.style.overflow = '';
+            calDetailDate = null;
+        }
+
+        function renderCalendarIfOpen() {
+            const ov = document.getElementById('calendarOverlay');
+            if (ov && ov.style.display !== 'none') renderCalendar();
+        }
+
+        // 上一個／下一個（月曆＝月、周曆＝週）
+        function calShift(dir) {
+            const y = calAnchor.getFullYear(), m = calAnchor.getMonth(), d = calAnchor.getDate();
+            calAnchor = (calMode === 'month') ? new Date(y, m + dir, 1) : new Date(y, m, d + 7 * dir);
+            calDetailDate = null;
+            renderCalendar();
+        }
+
+        function calGoToday() {
+            calAnchor = new Date();
+            calDetailDate = null;
+            renderCalendar();
+        }
+
+        // 月曆 ⇄ 周曆
+        function calToggleView() {
+            calMode = (calMode === 'month') ? 'week' : 'month';
+            calDetailDate = null;
+            renderCalendar();
+        }
+
+        function calShowDay(ds) { calDetailDate = ds; renderCalendar(); }
+        function calCloseDay() { calDetailDate = null; renderCalendar(); }
+
+        // 點日期（不是圖釘）→ 開啟只有「Secretary」分類的新增視窗，並帶入該日期
+        function calCellClick(ds) { openSecretaryInputModal(ds); }
+
+        function openSecretaryInputModal(dateStr) {
+            secretaryOnlyInput = false;
+            openInputModal();
+            secretaryOnlyInput = true;
+            document.getElementById('inputModal').classList.add('secretary-only');
+            renderCategorySelects();
+            document.getElementById('noteCategory').value = 'Secretary';
+            updateInputCategoryMode();
+            if (dateStr) document.getElementById('inputRemindAt').value = dateStr + 'T09:00';
+        }
+
+        function exitSecretaryOnlyInput() {
+            const m = document.getElementById('inputModal');
+            if (m) m.classList.remove('secretary-only');
+            if (secretaryOnlyInput) {
+                secretaryOnlyInput = false;
+                renderCategorySelects();
+            }
+        }
+
+        function renderCalendar() {
+            const body = document.getElementById('calBody');
+            const title = document.getElementById('calTitle');
+            const viewBtn = document.getElementById('calViewBtn');
+            const map = calMemoMap();
+            const todayStr = calDateStr(new Date());
+            const y = calAnchor.getFullYear(), m = calAnchor.getMonth();
+
+            if (calMode === 'month') {
+                title.innerText = y + '年' + (m + 1) + '月';
+                viewBtn.innerText = '週';
+                viewBtn.title = '切換成周曆';
+                const offset = (new Date(y, m, 1).getDay() + 6) % 7;      // 週一為每週的第一天
+                const daysInMonth = new Date(y, m + 1, 0).getDate();
+                const rows = Math.ceil((offset + daysInMonth) / 7);
+                let cells = '';
+                for (let i = 0; i < rows * 7; i++) {
+                    const d = new Date(y, m, 1 - offset + i);
+                    const ds = calDateStr(d);
+                    const memos = calMemosOn(map, ds);
+                    const cls = 'cal-cell' + (d.getMonth() !== m ? ' other-month' : '') + (ds === todayStr ? ' today' : '') + (CAL_HOLIDAYS[ds] ? ' holiday' : '');
+                    const pin = memos.length
+                        ? `<button type="button" class="cal-pin" onclick="event.stopPropagation(); calShowDay('${ds}')" title="查看當天 ${memos.length} 筆待辦">${calIconsHtml(memos)}</button>`
+                        : '';
+                    cells += `<div class="${cls}" data-date="${ds}" title="${CAL_HOLIDAYS[ds] || ''}" onclick="calCellClick('${ds}')"><span class="cal-daynum">${d.getDate()}</span>${pin}<span class="cal-lunar">${calLunarText(d)}</span></div>`;
+                }
+                body.innerHTML =
+                    `<div class="cal-weekdays">${CAL_WEEKDAYS.map(w => `<span>${w}</span>`).join('')}</div>` +
+                    `<div class="cal-grid" style="grid-template-rows: repeat(${rows}, 1fr);">${cells}</div>`;
+            } else {
+                viewBtn.innerText = '月';
+                viewBtn.title = '切換成月曆';
+                const base = new Date(y, m, calAnchor.getDate());
+                const monday = new Date(base.getFullYear(), base.getMonth(), base.getDate() - ((base.getDay() + 6) % 7));
+                const sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6);
+                title.innerText = monday.getFullYear() + '/' + (monday.getMonth() + 1) + '/' + monday.getDate() +
+                    ' – ' + (sunday.getMonth() + 1) + '/' + sunday.getDate();
+                let days = '';
+                for (let i = 0; i < 7; i++) {
+                    const d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
+                    const ds = calDateStr(d);
+                    const memos = calMemosOn(map, ds);
+                    const items = memos.length ? memos.map(buildSecretaryItemHtml).join('') : '<div class="cal-empty">—</div>';
+                    days += `<div class="cal-week-day${ds === todayStr ? ' today' : ''}${CAL_HOLIDAYS[ds] ? ' holiday' : ''}" data-date="${ds}" title="${CAL_HOLIDAYS[ds] || ''}">` +
+                        `<div class="cal-week-head" onclick="calCellClick('${ds}')"><span>${d.getMonth() + 1}/${d.getDate()}（${CAL_WEEKDAYS[i]}）</span>` +
+                        `<span class="cal-week-head-r">${memos.length ? '<span class="cal-week-icons">' + calIconsHtml(memos) + '</span>' : ''}＋</span></div>` +
+                        `<div class="cal-week-items">${items}</div><div class="cal-week-lunar">${calLunarText(d)}</div></div>`;
+                }
+                body.innerHTML = `<div class="cal-week">${days}</div>`;
+            }
+            renderCalDayPanel(map);
+        }
+
+        // 月曆中點圖釘：顯示當天所有待辦的完整內容
+        function renderCalDayPanel(map) {
+            const panel = document.getElementById('calDayPanel');
+            const memos = (calMode === 'month' && calDetailDate) ? calMemosOn(map, calDetailDate) : [];
+            if (memos.length === 0) {
+                panel.style.display = 'none';
+                panel.innerHTML = '';
+                if (calMode === 'month') calDetailDate = null;
+                return;
+            }
+            const d = calParseDate(calDetailDate);
+            const wd = CAL_WEEKDAYS[(d.getDay() + 6) % 7];
+            panel.innerHTML =
+                `<div class="cal-day-panel-head"><span>${d.getMonth() + 1}/${d.getDate()}（${wd}）共 ${memos.length} 筆</span>` +
+                `<button type="button" class="cal-nav-btn" onclick="calCloseDay()" title="關閉">✕</button></div>` +
+                memos.map(buildSecretaryItemHtml).join('');
+            panel.style.display = 'block';
+        }
+
+        function renderCategorySelects() {
+            const mainSelect = document.getElementById('noteCategory');
+            const editSelect = document.getElementById('editCategory');
+            const searchSelect = document.getElementById('searchCategoryFilter');
+            
+            const counts = {};
+            notes.forEach(note => {
+                if (note.category) {
+                    counts[note.category] = (counts[note.category] || 0) + 1;
+                }
+            });
+            
+            const sortedCategories = [...categories].sort((a, b) => {
+                return a.name.localeCompare(b.name, 'zh-Hant-TW');
+            });
+            
+            let optionsHtml = '<option value="">-- 選擇分類 --</option><option value="Secretary">Secretary</option>';
+            let searchOptionsHtml = '<option value="">類別</option>';
+            
+            sortedCategories.forEach(cat => {
+                const count = counts[cat.name] || 0;
+                optionsHtml += `<option value="${cat.name}">${cat.name}</option>`;
+                searchOptionsHtml += `<option value="${cat.name}">${cat.name}(${count})</option>`;
+            });
+            
+            mainSelect.innerHTML = secretaryOnlyInput ? '<option value="Secretary">Secretary</option>' : optionsHtml;
+            editSelect.innerHTML = optionsHtml;
+            
+            const currentSearchFilter = searchSelect.value;
+            searchSelect.innerHTML = searchOptionsHtml;
+            searchSelect.value = currentSearchFilter;
+        }
+
+        function createCategory() {
+            const name = document.getElementById('newCategoryInput').value.trim();
+            if (!name) return;
+            if (categories.some(c => c.name === name)) { alert('此分類已存在'); return; }
+            const id = Date.now().toString();
+            dbCat.child(id).set({ id, name });
+            document.getElementById('newCategoryInput').value = '';
+        }
+
+        function editCategoryName() {
+            const currentName = document.getElementById('noteCategory').value;
+            if (!currentName) { alert('請先選擇要修改的分類'); return; }
+            const newName = prompt(`將分類【${currentName}】修改為：`, currentName);
+            if (!newName || newName.trim() === currentName) return;
+            const targetName = newName.trim();
+
+            if (categories.some(c => c.name === targetName)) { alert('目標分類名稱已存在'); return; }
+
+            const catObj = categories.find(c => c.name === currentName);
+            if (catObj) {
+                dbCat.child(catObj.id).update({ name: targetName });
+            }
+
+            notes.forEach(note => {
+                if (note.category === currentName) {
+                    db.child(note.id).update({ category: targetName });
+                }
+            });
+
+            if (activeCategoryFilter === currentName) activeCategoryFilter = targetName;
+            if (document.getElementById('searchCategoryFilter').value === currentName) {
+                document.getElementById('searchCategoryFilter').value = targetName;
+            }
+            alert('分類及相關筆記已連動更新完成');
+        }
+
+        function deleteCategoryName() {
+            const currentName = document.getElementById('noteCategory').value;
+            if (!currentName) { alert('請先選擇要刪除的分類'); return; }
+            if (!confirm(`確定要刪除分類【${currentName}】嗎？\n注意：現有筆記中的此分類標籤會被移除。`)) return;
+
+            const catObj = categories.find(c => c.name === currentName);
+            if (catObj) {
+                dbCat.child(catObj.id).remove();
+            }
+
+            notes.forEach(note => {
+                if (note.category === currentName) {
+                    db.child(note.id).update({ category: '' });
+                }
+            });
+
+            if (activeCategoryFilter === currentName) activeCategoryFilter = '';
+            if (document.getElementById('searchCategoryFilter').value === currentName) {
+                document.getElementById('searchCategoryFilter').value = '';
+            }
+            alert('分類已刪除，關聯筆記已歸類為無分類');
+        }
+
+        function setCategoryFilter(catName) {
+            const searchSelect = document.getElementById('searchCategoryFilter');
+            if (activeCategoryFilter === catName) {
+                activeCategoryFilter = '';
+                searchSelect.value = '';
+            } else {
+                activeCategoryFilter = catName;
+                searchSelect.value = catName;
+            }
+            onSearchInput();
+        }
+
+        function onSearchInput() {
+            currentPage = 1;
+            executeFilter();
+        }
+
+        function executeFilter() {
+            const filterText = document.getElementById('searchInput').value;
+            const searchTerms = filterText.toLowerCase().split(' ').filter(t => t !== '');
+            const searchSelectVal = document.getElementById('searchCategoryFilter') ? document.getElementById('searchCategoryFilter').value : '';
+            activeCategoryFilter = searchSelectVal;
+
+            filteredNotes = notes.filter(n => {
+                if (isReminderNote(n)) return false;
+                if (searchSelectVal && n.category !== searchSelectVal) return false;
+                if (searchTerms.length === 0) return true;
+                const searchableContent = n.richText ? stripTags(n.content) : n.content;
+                const fullText = (searchableContent + ' ' + (n.keywords || '') + ' ' + (n.category || '')).toLowerCase();
+                return searchTerms.every(term => fullText.includes(term));
+            });
+
+            renderNotesList();
+        }
+
+        function loadNextPage() {
+            currentPage++;
+            renderNotesList();
+        }
+
+        function highlightText(text, keywordStr) {
+            if (!keywordStr || !text) return text;
+            const terms = keywordStr.toLowerCase().split(' ').filter(t => t !== '');
+            if (terms.length === 0) return text;
+            
+            let escapedTerms = terms.map(t => t.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&'));
+            let regex = new RegExp(`(${escapedTerms.join('|')})`, 'gi');
+            return text.replace(regex, '<span class="highlight">$1</span>');
+        }
+
+        function processContentLinks(text) {
+            if (!text) return { html: '', ytHtml: '' };
+            const urlRegex = /(https?:\/\/[^\s]+)/g;
+            let ytHtml = '';
+            
+            const urls = text.match(urlRegex);
+            if (urls) {
+                for (let url of urls) {
+                    let videoId = '';
+                    if (url.includes('youtube.com/watch')) {
+                        const urlObj = new URL(url);
+                        videoId = urlObj.searchParams.get('v');
+                    } else if (url.includes('youtu.be/')) {
+                        videoId = url.split('youtu.be/')[1]?.split(/[?#]/)[0];
+                    }
+                    
+                    if (videoId) {
+                        ytHtml += `
+                            <div class="yt-preview-container" onclick="event.stopPropagation(); window.open('${url}', '_blank');">
+                                <img src="https://img.youtube.com/vi/${videoId}/mqdefault.jpg" class="yt-thumb" alt="YouTube 預覽圖">
+                                <div class="yt-play-icon">▶</div>
+                            </div>
+                        `;
+                    }
+                }
+            }
+
+            const htmlWithLinks = text.replace(urlRegex, function(url) {
+                return `<a href="${url}" target="_blank" onclick="event.stopPropagation();">${url}</a>`;
+            });
+
+            return { html: htmlWithLinks, ytHtml: ytHtml };
+        }
+
+        function countTodoItems(content) {
+            if (!content) return { total: 0, checked: 0 };
+            const lines = content.split('\n');
+            let total = 0;
+            let checked = 0;
+            lines.forEach(line => {
+                if (line.includes('□ ') || line.includes('■ ')) {
+                    total++;
+                    if (line.includes('■ ')) checked++;
+                }
+            });
+            return { total, checked };
+        }
+
+        function formatFirstLineBold(htmlText) {
+            const lines = htmlText.split('\n');
+            if (lines.length > 0) {
+                lines[0] = `<span class="first-line-bold">${lines[0]}</span>`;
+            }
+            return lines.join('\n');
+        }
+
+        function parseTodoListHtml(contentHtml, noteId) {
+            const lines = contentHtml.split('\n');
+            let hasTodo = false;
+            const isTodoLine = [];
+            const parsedLines = lines.map((line, index) => {
+                if (line.includes('□ ') || line.includes('■ ')) {
+                    hasTodo = true;
+                    isTodoLine[index] = true;
+                    const isChecked = line.includes('■ ');
+                    const cleanText = line.replace('□ ', '').replace('■ ', '');
+                    const completedClass = isChecked ? 'todo-completed' : '';
+                    const innerText = index === 0 ? `<span class="first-line-bold">${cleanText}</span>` : cleanText;
+                    return `<div class="todo-item-row" onclick="event.stopPropagation();"><input type="checkbox" class="todo-checkbox" ${isChecked ? 'checked' : ''} onchange="toggleTodoItemStatus('${noteId}', ${index}, this.checked)"><span class="todo-text-span ${completedClass}">${innerText}</span></div>`;
+                }
+                if (hasTodo && line.trim() === '') {
+                    return '';
+                }
+                return index === 0 ? `<span class="first-line-bold">${line}</span>` : line;
+            });
+            if (!hasTodo) return parsedLines.join('\n');
+            // 有核取方塊時，一般文字行補上換行，避免多行文字黏在一起
+            return parsedLines.map((p, i) => (isTodoLine[i] || p === '') ? p : p + '\n').join('');
+        }
+
+        function toggleTodoItemStatus(noteId, lineIndex, isChecked) {
+            const note = notes.find(n => n.id === noteId);
+            if (!note) return;
+            const lines = note.content.split('\n');
+            if (lines[lineIndex]) {
+                if (isChecked) {
+                    lines[lineIndex] = lines[lineIndex].replace('□ ', '■ ');
+                } else {
+                    lines[lineIndex] = lines[lineIndex].replace('■ ', '□ ');
+                }
+                db.child(noteId).update({ content: lines.join('\n') });
+            }
+        }
+
+        function toggleAllTodoItems(noteId) {
+            const note = notes.find(n => n.id === noteId);
+            if (!note) return;
+            const lines = note.content.split('\n');
+            
+            let hasUnchecked = false;
+            lines.forEach(line => {
+                if (line.includes('□ ')) {
+                    hasUnchecked = true;
+                }
+            });
+
+            const newLines = lines.map(line => {
+                if (hasUnchecked) {
+                    return line.replace('□ ', '—').replace('—', '■ ');
+                } else {
+                    return line.replace('■ ', '□ ');
+                }
+            });
+
+            db.child(noteId).update({ content: newLines.join('\n') });
+        }
+
+        function renderNotesList() {
+            const container = document.getElementById('note-container');
+            if (currentPage === 1) container.innerHTML = '';
+            
+            const searchFilterText = document.getElementById('searchInput').value;
+            const totalVisibleCount = currentPage * PAGE_SIZE;
+            const notesToRender = filteredNotes.slice((currentPage - 1) * PAGE_SIZE, totalVisibleCount);
+            
+            notesToRender.forEach((note) => {
+                const div = document.createElement('div');
+                div.className = 'note-card';
+                div.id = `note-${note.id}`;
+                div.ondblclick = () => openEditModal(note.id);
+                
+                const catHtml = note.category ? `<div class="category-header"><span class="category-tag" onclick="event.stopPropagation(); setCategoryFilter('${note.category}')">${note.category}</span></div>` : '';
+                const tagsArr = (note.keywords || '').split(' ').filter(k => k !== '');
+                const tagsHtml = tagsArr.map(k => `<span class="tag" onclick="event.stopPropagation(); setSearch('${k}')">#${highlightText(k, searchFilterText)}</span>`).join('');
+                
+                const noteImages = note.images || [];
+                const imgsHtml = noteImages.map((img, idx) => {
+                    return `<img src="${img}" class="note-img" onclick="event.stopPropagation(); openViewer(${idx}, ${JSON.stringify(noteImages).replace(/"/g, '&quot;')})">`;
+                }).join('');
+                
+                let relatedHtml = '';
+                if (!shareId && tagsArr.length > 0) { // 分享模式下不載入相關推薦
+                    const related = notes.filter(other => {
+                        if (other.id === note.id) return false;
+                        const otherTags = (other.keywords || '').split(' ');
+                        return tagsArr.some(t => otherTags.includes(t));
+                    }).slice(0, 3);
+                    if (related.length > 0) {
+                        relatedHtml = `<div class="related-section"><div class="related-label">🔗 相關筆記：</div>` + 
+                            related.map(r => {
+                                const plainSnippet = r.richText ? stripTags(r.content) : r.content;
+                                return `<div class="related-link" onclick="event.stopPropagation(); scrollToNote('${r.id}')">${highlightText(plainSnippet.substring(0, 20), searchFilterText)}...</div>`;
+                            }).join('') + `</div>`;
+                    }
+                }
+
+                let finalBodyHtml, ytHtml = '';
+                if (note.richText) {
+                    finalBodyHtml = boldFirstLineRich(sanitizeRichHtml(note.content));
+                } else {
+                    const highlightedContent = highlightText(note.content, searchFilterText);
+                    const linkResult = processContentLinks(highlightedContent);
+                    finalBodyHtml = parseTodoListHtml(linkResult.html, note.id);
+                    ytHtml = linkResult.ytHtml;
+                }
+
+                const pinClass = note.isPinned ? 'pin-item pinned' : 'pin-item';
+                
+                // 分享模式下不顯示原本的置頂與刪除按鈕
+                const pinButtonHtml = shareId ? '' : `<button class="${pinClass}" onclick="event.stopPropagation(); togglePinNote('${note.id}', ${!note.isPinned})"></button>`;
+                const deleteButtonHtml = shareId ? '' : `<button class="delete-item" onclick="event.stopPropagation(); deleteNote('${note.id}')">−</button>`;
+
+                const todoCounts = countTodoItems(note.content);
+                const showBatchBtn = todoCounts.total >= 3;
+                const batchBtnHtml = showBatchBtn ? `<button class="batch-todo-btn" onclick="event.stopPropagation(); toggleAllTodoItems('${note.id}')" title="全選 / 全取消">⋮✓</button>` : '';
+
+                div.innerHTML = `
+                    ${deleteButtonHtml}
+                    ${pinButtonHtml}
+                    ${catHtml}
+                    <div class="note-text collapsed" id="text-${note.id}">${finalBodyHtml}</div>
+                    ${ytHtml}
+                    <div class="toggle-text-btn" id="toggle-btn-${note.id}" onclick="event.stopPropagation(); toggleText('${note.id}')">🔽</div>
+                    <div class="tag-list">${tagsHtml}</div>
+                    <div class="image-gallery">${imgsHtml}</div>
+                    ${relatedHtml}
+                    <div class="note-footer">
+                        <button class="share-note-btn" onclick="event.stopPropagation(); shareNoteLink('${note.id}')">分享 🔗</button>
+                        ${batchBtnHtml}
+                        <div class="note-time">${note.time}</div>
+                    </div>
+                `;
+                container.appendChild(div);
+
+                checkTextHeight(note.id);
+            });
+
+            const loadMoreBtn = document.getElementById('loadMoreBtn');
+            if (!shareId && filteredNotes.length > totalVisibleCount) {
+                loadMoreBtn.style.display = 'inline-block';
+            } else {
+                loadMoreBtn.style.display = 'none';
+            }
+        }
+
+        function togglePinNote(id, pinState) {
+            db.child(id).update({ isPinned: pinState });
+        }
+
+        function checkTextHeight(id) {
+            const textEl = document.getElementById(`text-${id}`);
+            const btnEl = document.getElementById(`toggle-btn-${id}`);
+            if (textEl && btnEl) {
+                textEl.classList.remove('collapsed');
+                const fullHeight = textEl.scrollHeight;
+                textEl.classList.add('collapsed');
+                
+                if (fullHeight > 50) {
+                    btnEl.style.display = 'block';
+                    if (expandedNoteIds.has(id)) {
+                        textEl.classList.remove('collapsed');
+                        btnEl.innerText = '🔼';
+                    } else {
+                        btnEl.innerText = '🔽';
+                    }
+                } else {
+                    textEl.classList.remove('collapsed');
+                    btnEl.style.display = 'none';
+                }
+            }
+        }
+
+        function toggleText(id) {
+            const textEl = document.getElementById(`text-${id}`);
+            const btnEl = document.getElementById(`toggle-btn-${id}`);
+            if (textEl && btnEl) {
+                if (textEl.classList.contains('collapsed')) {
+                    textEl.classList.remove('collapsed');
+                    btnEl.innerText = '🔼';
+                    expandedNoteIds.add(id);
+                } else {
+                    textEl.classList.add('collapsed');
+                    btnEl.innerText = '🔽';
+                    expandedNoteIds.delete(id);
+                    document.getElementById(`note-${id}`).scrollIntoView({ behavior: 'auto', block: 'nearest' });
+                }
+            }
+        }
+
+        function scrollToNote(id) {
+            // 清除篩選，確保目標筆記一定在列表中
+            activeCategoryFilter = '';
+            document.getElementById('searchCategoryFilter').value = '';
+            document.getElementById('searchInput').value = '';
+
+            // 從第 1 頁重新渲染
+            currentPage = 1;
+            executeFilter();
+
+            // 用「實際顯示的清單」(filteredNotes) 來找位置
+            const targetIndex = filteredNotes.findIndex(n => n.id === id);
+
+            if (targetIndex === -1) {
+                // 目標是秘書提醒類筆記：展開秘書區並捲動過去
+                const target = notes.find(n => n.id === id);
+                if (target && isReminderNote(target)) {
+                    secretaryHidden = false;
+                    localStorage.setItem('secretaryHidden', 'false');
+                    secretaryExpanded = true;
+                    renderSecretaryList();
+                    const sec = document.getElementById('secretarySection');
+                    if (sec) sec.scrollIntoView({ behavior: 'auto', block: 'start' });
+                }
+                return;
+            }
+
+            // 逐頁補渲染，直到目標所在的那一頁
+            const requiredPage = Math.ceil((targetIndex + 1) / PAGE_SIZE);
+            while (currentPage < requiredPage) {
+                currentPage++;
+                renderNotesList();
+            }
+
+            const el = document.getElementById(`note-${id}`);
+            if (el) {
+                el.scrollIntoView({ behavior: 'auto' });
+                el.style.boxShadow = "0 0 15px rgba(0,122,255,0.5)";
+                setTimeout(() => el.style.boxShadow = "0 2px 5px var(--shadow-color)", 1500);
+            }
+        }
+
+        function handleSuggest(type) {
+            if (document.getElementById('noteCategory').value === 'Secretary') return;
+            const content = document.getElementById('noteContent').innerText;
+            const kwInput = document.getElementById('noteKeywords');
+            const box = document.getElementById('suggestionBox');
+            box.innerHTML = '';
+            const allHistoryTags = [...new Set(notes.flatMap(n => (n.keywords || '').split(' ')).filter(t => t))];
+            let matches = (type === 'content') ? allHistoryTags.filter(tag => content.includes(tag) && !kwInput.value.includes(tag)) : [];
+            matches.slice(0, 8).forEach(tag => {
+                const span = document.createElement('span'); span.className = 'sug-tag'; span.innerText = `＋ ${tag}`;
+                span.onclick = () => { kwInput.value = (kwInput.value.trim() + ' ' + tag).trim() + ' '; handleSuggest(type); };
+                box.appendChild(span);
+            });
+        }
+
+        function saveNote() {
+            const category = document.getElementById('noteCategory').value;
+            const isSecretary = category === 'Secretary';
+            const contentEl = document.getElementById('noteContent');
+            const content = isSecretary ? contentEl.innerText.trim().replace(/\u00A0/g, ' ') : autoLinkPlainUrls(sanitizeRichHtml(contentEl.innerHTML));
+            const keywords = document.getElementById('noteKeywords').value;
+            const remindAt = document.getElementById('inputRemindAt').value;
+            const repeat = document.getElementById('inputRepeat').value;
+            const extraRemindAt = document.getElementById('inputExtraRemindAt').value;
+            const extraRepeat = document.getElementById('inputExtraRepeat').value;
+
+            const allImages = [...tempImages];
+
+            if (!content && allImages.length === 0) return;
+            const id = Date.now().toString();
+            const noteData = { id, content, keywords, category, images: allImages, time: new Date().toLocaleString(), isPinned: false, completed: false };
+            if (!isSecretary) noteData.richText = true;
+            if (isSecretary) noteData.icon = document.getElementById('noteIcon').value || '🍀';
+            // 只有 Secretary 才會有通知設定
+            if (isSecretary && remindAt) { noteData.remindAt = remindAt; noteData.repeat = repeat; }
+            if (isSecretary && extraRemindAt) { noteData.extraRemindAt = extraRemindAt; noteData.extraRepeat = extraRepeat; }
+            db.child(id).set(noteData);
+
+            document.getElementById('noteContent').innerHTML = '';
+            document.getElementById('noteKeywords').value = '';
+            document.getElementById('noteCategory').value = '';
+            document.getElementById('inputRemindAt').value = '';
+            document.getElementById('inputRepeat').value = 'none';
+            document.getElementById('inputExtraRemindAt').value = '';
+            document.getElementById('inputExtraRepeat').value = 'none';
+            tempImages = [];
+            document.getElementById('preview-area').innerHTML = '';
+            document.getElementById('inputModal').style.display = 'none';
+            exitSecretaryOnlyInput();
+        }
+
+        function removeTempImage(idx) {
+            tempImages.splice(idx, 1);
+            updatePreview();
+        }
+
+        function removeEditImage(idx) {
+            editImages.splice(idx, 1);
+            updateEditPreview();
+        }
+
+        UX = { zoomImg: openViewer };
+        
+        function updatePreview() { 
+            const previewArea = document.getElementById('preview-area');
+            previewArea.innerHTML = tempImages.map((img, idx) => `
+                <div class="preview-wrapper">
+                    <button class="preview-remove-btn" onclick="removeTempImage(${idx})">×</button>
+                    <img src="${img}" class="preview-img">
+                </div>
+            `).join(''); 
+        }
+
+        function updateEditPreview() { 
+            const previewArea = document.getElementById('edit-preview-area');
+            previewArea.innerHTML = editImages.map((img, idx) => `
+                <div class="preview-wrapper">
+                    <button class="preview-remove-btn" onclick="removeEditImage(${idx})">×</button>
+                    <img src="${img}" class="preview-img">
+                </div>
+            `).join(''); 
+        }
+        
+        function deleteNote(id) { if(confirm('確定刪除？')) db.child(id).remove(); }
+        
+        // 內文中間插入圖片（inline-note-img）點擊放大
+        document.getElementById('note-container').addEventListener('click', function(e) {
+            if (e.target.classList && e.target.classList.contains('inline-note-img')) {
+                e.stopPropagation();
+                openViewer(0, [e.target.src]);
+            }
+        });
+
+        function openViewer(index, imagesList) {
+            viewerImages = imagesList;
+            viewerIndex = index;
+            imgScale = 1;
+            
+            const viewer = document.getElementById('viewer');
+            const viewerImg = document.getElementById('viewer-img');
+            
+            viewerImg.src = viewerImages[viewerIndex];
+            viewerImg.style.transform = `scale(${imgScale})`;
+            
+            updateViewerControls();
+            viewer.style.display = 'flex';
+            
+            if (!viewer.dataset.gestureBound) {
+                bindViewerGestures();
+                viewer.dataset.gestureBound = "true";
+            }
+        }
+
+        function updateViewerControls() {
+            document.getElementById('viewer-index').innerText = `${viewerIndex + 1} / ${viewerImages.length}`;
+            document.getElementById('viewer-prev').style.display = viewerImages.length > 1 ? 'block' : 'none';
+            document.getElementById('viewer-next').style.display = viewerImages.length > 1 ? 'block' : 'none';
+        }
+
+        function switchViewerImg(dir, event) {
+            if (event) event.stopPropagation();
+            viewerIndex += dir;
+            if (viewerIndex < 0) viewerIndex = viewerImages.length - 1;
+            if (viewerIndex >= viewerImages.length) viewerIndex = 0;
+            
+            imgScale = 1;
+            const viewerImg = document.getElementById('viewer-img');
+            viewerImg.src = viewerImages[viewerIndex];
+            viewerImg.style.transform = `scale(${imgScale})`;
+            updateViewerControls();
+        }
+
+        function closeViewer(event) {
+            document.getElementById('viewer').style.display = 'none';
+        }
+
+        function bindViewerGestures() {
+            const viewer = document.getElementById('viewer');
+            const viewerImg = document.getElementById('viewer-img');
+
+            viewer.addEventListener('wheel', (e) => {
+                e.preventDefault();
+                if (e.deltaY < 0) {
+                    imgScale = Math.min(imgScale + 0.1, 4);
+                } else {
+                    imgScale = Math.max(imgScale - 0.1, 0.5);
+                }
+                viewerImg.style.transform = `scale(${imgScale})`;
+            }, { passive: false });
+
+            let initialDist = 0;
+            viewer.addEventListener('touchstart', (e) => {
+                if (e.touches.length === 2) {
+                    isPinched = true;
+                    initialDist = Math.hypot(
+                        e.touches[0].pageX - e.touches[1].pageX,
+                        e.touches[0].pageY - e.touches[1].pageY
+                    );
+                } else if (e.touches.length === 1) {
+                    isPinched = false;
+                    startX = e.touches[0].pageX;
+                    startY = e.touches[0].pageY;
+                }
+            });
+
+            viewer.addEventListener('touchmove', (e) => {
+                if (e.touches.length === 2 && isPinched) {
+                    e.preventDefault();
+                    const dist = Math.hypot(
+                        e.touches[0].pageX - e.touches[1].pageX,
+                        e.touches[0].pageY - e.touches[1].pageY
+                    );
+                    const factor = dist / initialDist;
+                    imgScale = Math.max(0.5, Math.min(imgScale * factor, 4));
+                    viewerImg.style.transform = `scale(${imgScale})`;
+                    initialDist = dist;
+                }
+            }, { passive: false });
+
+            viewer.addEventListener('touchend', (e) => {
+                if (e.touches.length === 0 && !isPinched) {
+                    const endX = e.changedTouches[0].pageX;
+                    const diffX = endX - startX;
+                    if (imgScale <= 1.1 && Math.abs(diffX) > 60) {
+                        if (diffX > 0) switchViewerImg(-1); 
+                        else switchViewerImg(1); 
+                    }
+                }
+            });
+        }
+
+        function setSearch(val) { document.getElementById('searchInput').value = val; onSearchInput(); }
+        function filterNotes() { onSearchInput(); }
+        function clearAll() { if(confirm('警告：將清空雲端資料！')) { db.remove(); dbCat.remove(); } }
+        
+        function openEditModal(id) {
+            const note = notes.find(n => n.id === id);
+            if(!note) return; editingId = id;
+            editImages = note.images ? [...note.images] : [];
+            const editContentEl = document.getElementById('editContent');
+            if (note.richText) {
+                editContentEl.innerHTML = note.content;
+            } else {
+                const escapeDiv = document.createElement('div');
+                escapeDiv.textContent = note.content || '';
+                editContentEl.innerHTML = escapeDiv.innerHTML.replace(/\n/g, '<br>');
+            }
+            document.getElementById('editKeywords').value = note.keywords || '';
+            document.getElementById('editCategory').value = note.category || '';
+            const editIconSel = document.getElementById('editIcon');
+            editIconSel.value = note.icon || '🍀';
+            if (editIconSel.selectedIndex < 0) editIconSel.value = '🍀';
+            document.getElementById('editRemindAt').value = note.remindAt || '';
+            document.getElementById('editRepeat').value = note.repeat || 'none';
+            document.getElementById('editExtraRemindAt').value = note.extraRemindAt || '';
+            document.getElementById('editExtraRepeat').value = note.extraRepeat || 'none';
+            updateEditPreview();
+            updateEditCategoryMode();
+            document.getElementById('editModal').style.display = 'flex';
+        }
+        function updateNote() {
+            const category = document.getElementById('editCategory').value;
+            const isSecretary = category === 'Secretary';
+            const editContentEl = document.getElementById('editContent');
+            const content = isSecretary ? editContentEl.innerText.trim().replace(/\u00A0/g, ' ') : autoLinkPlainUrls(sanitizeRichHtml(editContentEl.innerHTML));
+            const remindAt = document.getElementById('editRemindAt').value;
+            const repeat = document.getElementById('editRepeat').value;
+            const extraRemindAt = document.getElementById('editExtraRemindAt').value;
+            const extraRepeat = document.getElementById('editExtraRepeat').value;
+
+            db.child(editingId).update({
+                content: content, 
+                keywords: document.getElementById('editKeywords').value,
+                category: category,
+                images: editImages,
+                time: new Date().toLocaleString() + ' (已修改)',
+                richText: isSecretary ? null : true,
+                icon: isSecretary ? document.getElementById('editIcon').value : null,
+                remindAt: remindAt || null,
+                repeat: remindAt ? repeat : null,
+                extraRemindAt: extraRemindAt || null,
+                extraRepeat: extraRemindAt ? extraRepeat : null
+            });
+            closeEditModal();
+        }
+        function closeEditModal() { document.getElementById('editModal').style.display = 'none'; editingId = null; }
+        
+        function exportJSON() {
+            const now = new Date();
+            const dateStr = now.getFullYear().toString() + 
+                            (now.getMonth() + 1).toString().padStart(2, '0') + 
+                            now.getDate().toString().padStart(2, '0');
+            
+            let lastDate = localStorage.getItem('last_export_date');
+            let sequence = parseInt(localStorage.getItem('export_sequence') || '0');
+            
+            if (lastDate !== dateStr) {
+                sequence = 1;
+            } else {
+                sequence += 1;
+            }
+            
+            localStorage.setItem('last_export_date', dateStr);
+            localStorage.setItem('export_sequence', sequence.toString());
+            
+            const fileName = `mynote_${dateStr}_${sequence.toString().padStart(2, '0')}.json`;
+            
+            const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(notes, null, 2));
+            const dl = document.createElement('a');
+            dl.setAttribute("href", dataStr);
+            dl.setAttribute("download", fileName);
+            dl.click();
+        }
+
+        function importJSON(e) {
+            const reader = new FileReader();
+            reader.onload = ev => { 
+                try { 
+                    const data = JSON.parse(ev.target.result); 
+                    data.forEach(n => db.child(n.id).set(n)); 
+                    alert('讀取成功'); 
+                } catch(err) { 
+                    alert('讀取失敗，請確認檔案格式'); 
+                } 
+            };
+            reader.readAsText(e.target.files[0]);
+        }
+    </script>
+</body>
+</html>
