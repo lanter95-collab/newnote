@@ -377,6 +377,7 @@
         .tag { color: var(--primary-color); font-size: 12px; cursor: pointer; background: var(--tag-bg); padding: 2px 6px; border-radius: 4px; }
         .related-section { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border-color); pointer-events: auto; }
         .related-label { font-size: 11px; color: var(--text-secondary); margin-bottom: 4px; }
+        .related-toggle { display: inline-block; margin-left: 2px; padding: 2px 6px; font-size: 11px; line-height: 1; cursor: pointer; vertical-align: middle; }
         .related-link { font-size: 13px; color: #555; background: var(--related-bg); padding: 4px 8px; border-radius: 4px; display: block; margin-bottom: 4px; border-left: 3px solid var(--related-border); }
         .related-link:hover { background: var(--border-color); border-left-color: var(--primary-color); }
         .image-gallery { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; pointer-events: auto; }
@@ -3600,6 +3601,37 @@
             db.child(noteId).update({ content: newLines.join('\n') });
         }
 
+        // 相關筆記：找出所有關鍵字相同的筆記；預設先顯示 3 則，超過 3 則時，標題右邊有箭頭可展開全部
+        let expandedRelatedIds = new Set();
+        function buildRelatedInner(note) {
+            const searchFilterText = document.getElementById('searchInput').value;
+            const tagsArr = (note.keywords || '').split(' ').filter(k => k !== '');
+            if (shareId || tagsArr.length === 0) return ''; // 分享模式下不載入相關推薦
+            const all = notes.filter(other => {
+                if (other.id === note.id) return false;
+                const otherTags = (other.keywords || '').split(' ');
+                return tagsArr.some(t => otherTags.includes(t));
+            });
+            if (all.length === 0) return '';
+            const expanded = expandedRelatedIds.has(note.id);
+            const shown = expanded ? all : all.slice(0, 3);
+            const toggle = all.length > 3
+                ? `<span class="related-toggle" onclick="event.stopPropagation(); toggleRelated('${note.id}')" title="${expanded ? '收合' : '展開全部 ' + all.length + ' 則'}">${expanded ? '🔼' : '🔽'}</span>`
+                : '';
+            return `<div class="related-label">🔗 相關筆記：${toggle}</div>` +
+                shown.map(r => {
+                    const plainSnippet = r.richText ? stripTags(r.content) : r.content;
+                    return `<div class="related-link" onclick="event.stopPropagation(); scrollToNote('${r.id}')">${highlightText(plainSnippet.substring(0, 20), searchFilterText)}...</div>`;
+                }).join('');
+        }
+
+        function toggleRelated(id) {
+            if (expandedRelatedIds.has(id)) expandedRelatedIds.delete(id); else expandedRelatedIds.add(id);
+            const el = document.getElementById('related-' + id);
+            const note = notes.find(n => n.id === id);
+            if (el && note) el.innerHTML = buildRelatedInner(note);
+        }
+
         function renderNotesList() {
             const container = document.getElementById('note-container');
             if (currentPage === 1) container.innerHTML = '';
@@ -3623,21 +3655,8 @@
                     return `<img src="${img}" class="note-img" onclick="event.stopPropagation(); openViewer(${idx}, ${JSON.stringify(noteImages).replace(/"/g, '&quot;')})">`;
                 }).join('');
                 
-                let relatedHtml = '';
-                if (!shareId && tagsArr.length > 0) { // 分享模式下不載入相關推薦
-                    const related = notes.filter(other => {
-                        if (other.id === note.id) return false;
-                        const otherTags = (other.keywords || '').split(' ');
-                        return tagsArr.some(t => otherTags.includes(t));
-                    }).slice(0, 3);
-                    if (related.length > 0) {
-                        relatedHtml = `<div class="related-section"><div class="related-label">🔗 相關筆記：</div>` + 
-                            related.map(r => {
-                                const plainSnippet = r.richText ? stripTags(r.content) : r.content;
-                                return `<div class="related-link" onclick="event.stopPropagation(); scrollToNote('${r.id}')">${highlightText(plainSnippet.substring(0, 20), searchFilterText)}...</div>`;
-                            }).join('') + `</div>`;
-                    }
-                }
+                const relatedInner = buildRelatedInner(note);
+                const relatedHtml = relatedInner ? `<div class="related-section" id="related-${note.id}">${relatedInner}</div>` : '';
 
                 let finalBodyHtml, ytHtml = '';
                 if (note.richText) {
