@@ -566,11 +566,77 @@
         .cal-week-day.holiday { background: var(--holiday-bg); }
         .cal-week-day.holiday .cal-week-head { background: transparent; }
         .cal-week-lunar { text-align: right; font-size: 10px; color: var(--lunar-color); padding: 0 10px 6px 10px; }
+
+        /* ===== 簡易筆記頁 ===== */
+        .memo-page-btn { position: absolute; top: 6px; right: 34px; z-index: 6; }
+        .memo-page { position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 170; background: var(--bg-color); color: var(--text-color); display: none; flex-direction: column; }
+        .memo-topbar { display: flex; align-items: center; gap: 8px; padding: 10px; padding-top: max(10px, env(safe-area-inset-top)); background: var(--header-bg); box-shadow: 0 2px 8px var(--shadow-color); }
+        .memo-topbar-title { flex: 1; font-weight: 600; font-size: 15px; }
+        .memo-today { font-size: 12px; color: var(--text-secondary); white-space: nowrap; }
+        .memo-scroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 12px 12px calc(28px + env(safe-area-inset-bottom)) 12px; }
+        .memo-wrap { max-width: 440px; margin: 0 auto; }
+        .mcal { background: var(--card-bg); border-radius: 14px; padding: 10px 8px; box-shadow: 0 1px 4px var(--shadow-color); }
+        .mcal-head { display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 6px; }
+        .mcal-title { min-width: 96px; text-align: center; font-weight: 600; font-size: 15px; }
+        .mcal-nav { min-width: 30px; height: 28px; padding: 0 8px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--card-bg); color: var(--text-color); font-size: 15px; cursor: pointer; }
+        .mcal-today-btn { font-size: 12px; }
+        .mcal-nav:active { opacity: 0.6; }
+        .mcal-weekdays, .mcal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+        .mcal-weekdays span { text-align: center; font-size: 11px; color: var(--text-secondary); padding: 4px 0; }
+        .mcal-grid { gap: 2px; }
+        .mcal-cell { height: 44px; box-sizing: border-box; border-radius: 8px; display: flex; flex-direction: column; align-items: center; padding-top: 3px; }
+        .mcal-cell.other { opacity: 0.45; }
+        .mcal-cell.holiday { background: var(--holiday-bg); }
+        .mcal-cell.has-events { cursor: pointer; }
+        .mcal-cell.selected { outline: 2px solid var(--primary-color); outline-offset: -2px; }
+        .mcal-num { width: 20px; height: 20px; line-height: 20px; text-align: center; border-radius: 50%; font-size: 12px; }
+        .mcal-cell.today .mcal-num { background: var(--primary-color); color: #fff; font-weight: 600; }
+        .mcal-mark { font-size: 13px; line-height: 1; margin-top: 1px; white-space: nowrap; }
+        .memo-section-head { display: flex; align-items: center; justify-content: space-between; margin: 16px 2px 8px 2px; }
+        .memo-section-title { font-weight: 700; font-size: 14px; letter-spacing: 0.5px; }
+        .memo-add-btn { width: 26px; height: 26px; padding: 0; border: 1px solid var(--border-color); border-radius: 50%; background: var(--card-bg); color: var(--primary-color); font-size: 16px; line-height: 1; cursor: pointer; }
+        .memo-add-btn:active { opacity: 0.6; }
+        .memo-item { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; margin-bottom: 8px; background: var(--card-bg); border-radius: 10px; box-shadow: 0 1px 3px var(--shadow-color); touch-action: manipulation; }
+        .memo-item.dragging { box-shadow: 0 4px 14px var(--shadow-color); outline: 1px solid var(--primary-color); transform: scale(1.01); }
+        .memo-text { flex: 1; min-width: 0; font-size: 15px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+        .memo-del { flex-shrink: 0; border: none; background: none; color: var(--text-secondary); font-size: 18px; line-height: 1; padding: 2px 6px; cursor: pointer; }
+        .memo-edit { flex: 1; min-width: 0; box-sizing: border-box; resize: none; overflow: hidden; border: 1px solid var(--primary-color); border-radius: 8px; padding: 8px; font-size: 15px; line-height: 1.5; font-family: inherit; background: var(--input-bg); color: var(--text-color); outline: none; -webkit-user-select: text; user-select: text; }
+        .memo-ok { flex-shrink: 0; border: none; background: none; color: var(--primary-color); font-size: 18px; line-height: 1; padding: 6px; cursor: pointer; }
+        .memo-empty { color: var(--text-secondary); font-size: 12px; text-align: center; padding: 14px 0; }
+
+        /* ===== 簡易筆記 v7.2：月曆固定、清單獨立捲動、緊湊間距、深藍字 ===== */
+        :root { --memo-ink: #0b2a6f; }
+        @media (prefers-color-scheme: dark) { :root { --memo-ink: #8fb4ff; } }
+        .memo-scroll { overflow: hidden; display: flex; flex-direction: column; padding: 12px 12px calc(8px + env(safe-area-inset-bottom)) 12px; }
+        .memo-wrap { width: 100%; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+        .mcal { flex: 0 0 auto; max-height: 50%; overflow: hidden; }
+        .memo-divider { flex: 0 0 auto; height: 1px; background: var(--border-color); margin: 10px 0 0 0; }
+        #memoBottom { flex: 1 1 0; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding-bottom: 24px; }
+        .memo-section-head { position: sticky; top: 0; z-index: 2; background: var(--bg-color); margin: 0 2px; padding: 10px 0 6px 0; }
+        .memo-section-title { color: var(--memo-ink); }
+        .memo-item { padding: 3px 10px; margin-bottom: 4px; gap: 6px; border-radius: 6px; }
+        .memo-text { color: var(--text-color); font-size: 14px; line-height: 1.45; }
+        .memo-edit { color: var(--text-color); font-size: 14px; padding: 4px 6px; }
+        .memo-del { font-size: 16px; padding: 0 6px; }
+        @media (max-width: 600px) {
+            .mcal { padding: 6px 6px; }
+            .mcal-head { margin-bottom: 2px; }
+            .mcal-cell { height: 36px; padding-top: 2px; }
+            .mcal-num { width: 18px; height: 18px; line-height: 18px; font-size: 11px; }
+            .mcal-mark { font-size: 11px; }
+            .mcal-weekdays span { padding: 2px 0; }
+            .memo-divider { margin-top: 6px; }
+        }
+        /* 頂部 📒 與 ⋯ 按鈕：去掉白色底與邊框 */
+        #memoPageBtn, #headerBgMenuBtn { background: transparent !important; border: none !important; box-shadow: none !important; }
+        #memoPageBtn { font-size: 18px; width: 26px; height: 26px; }
+        #headerBgMenuBtn { font-size: 18px; width: 26px; height: 26px; color: #fff; text-shadow: 0 0 3px rgba(0,0,0,0.6); }
     </style>
 </head>
 <body>
 
     <div class="header" id="mainHeader">
+        <button id="memoPageBtn" type="button" class="header-bg-btn memo-page-btn" onclick="openMemoPage()" title="簡易筆記">📒</button>
         <div class="header-bg-controls">
             <button id="headerBgMenuBtn" class="header-bg-btn" onclick="toggleHeaderBgMenu()" title="More">⋯</button>
             <div id="headerBgMenuPanel" class="header-bg-menu-panel" style="display:none;">
@@ -805,6 +871,45 @@
         </div>
         <div id="calBody" class="cal-body"></div>
         <div id="calDayPanel" class="cal-day-panel" style="display:none;"></div>
+    </div>
+
+    <!-- 簡易筆記頁：小月曆＋MEMO&IDEA -->
+    <div id="memoPage" class="memo-page" style="display:none;">
+        <div class="memo-topbar">
+            <button type="button" class="cal-nav-btn" onclick="closeMemoPage()" title="回到筆記">‹</button>
+            <div class="memo-topbar-title">簡易筆記</div>
+            <div class="memo-today" id="memoToday"></div>
+        </div>
+        <div class="memo-scroll" id="memoScroll">
+            <div class="memo-wrap">
+                <div class="mcal">
+                    <div class="mcal-head">
+                        <button type="button" class="mcal-nav" onclick="memoCalShift(-1)" title="上個月">‹</button>
+                        <div class="mcal-title" id="memoCalTitle"></div>
+                        <button type="button" class="mcal-nav" onclick="memoCalShift(1)" title="下個月">›</button>
+                        <button type="button" class="mcal-nav mcal-today-btn" onclick="memoCalToday()" title="回到今天">今天</button>
+                    </div>
+                    <div id="memoCalBody"></div>
+                </div>
+                <div class="memo-divider"></div>
+                <div id="memoBottom">
+                    <div id="memoListSection">
+                        <div class="memo-section-head">
+                            <span class="memo-section-title">MEMO&amp;IDEA</span>
+                            <button type="button" class="memo-add-btn" onclick="memoAdd()" title="新增">＋</button>
+                        </div>
+                        <div id="memoList"></div>
+                    </div>
+                    <div id="memoDaySection" style="display:none;">
+                        <div class="memo-section-head">
+                            <span class="memo-section-title" id="memoDayTitle"></span>
+                            <button type="button" class="memo-add-btn" onclick="memoCloseDay()" title="關閉行程內容，回到 MEMO&amp;IDEA">×</button>
+                        </div>
+                        <div id="memoDayList"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
     </div>
 
     <div id="viewer" onclick="closeViewer(event)">
@@ -2753,6 +2858,7 @@
             renderCategorySelects();
             renderSecretaryList();
             renderCalendarIfOpen();
+            renderMemoPageIfOpen();
             onSearchInput(); 
         });
 
@@ -2824,7 +2930,7 @@
             return c.indexOf('\n') !== -1;
         }
 
-        function buildSecretaryItemHtml(note) {
+        function buildSecretaryItemHtml(note, readOnly) {
             let finalBodyHtml;
             if (note.richText) {
                 finalBodyHtml = boldFirstLineRich(sanitizeRichHtml(note.content));
@@ -2836,8 +2942,8 @@
             const mainBadge = note.remindAt ? `<span class="reminder-badge main">⏰ ${formatReminderBadge(note.remindAt, note.repeat)}</span>` : '';
             const extraBadge = note.extraRemindAt ? `<span class="reminder-badge extra">⏳ ${formatReminderBadge(note.extraRemindAt, note.extraRepeat)}</span>` : '';
             return `
-                <div class="secretary-item" data-id="${note.id}" ondblclick="openEditModal('${note.id}')">
-                    <button class="secretary-delete" onclick="event.stopPropagation(); deleteNote('${note.id}')" title="刪除">×</button>
+                <div class="secretary-item" data-id="${note.id}"${readOnly === true ? '' : ` ondblclick="openEditModal('${note.id}')"`}>
+                    ${readOnly === true ? '' : `<button class="secretary-delete" onclick="event.stopPropagation(); deleteNote('${note.id}')" title="刪除">×</button>`}
                     <div class="secretary-badges">${mainBadge}${extraBadge}</div>
                     <div class="secretary-content${note.richText ? ' rich' : ''}">${finalBodyHtml}</div>
                 </div>`;
@@ -3341,6 +3447,425 @@
                 memos.map(buildSecretaryItemHtml).join('');
             panel.style.display = 'block';
         }
+
+        // ===== 簡易筆記頁（小月曆＋MEMO&IDEA 備忘錄）=====
+        const dbMemos = dbSettings.child('memos');          // 備忘錄同步在雲端：settings/memos/{id} = { text, order }
+        let memoItems = [];                                  // [{ id, text, order }]，order 越小越上面
+        let memoEditing = null;                              // 正在編輯：{ id, isNew }
+        let memoRenderPending = false;                       // 編輯／拖曳中收到雲端更新，等結束後再畫
+        let memoDrag = null;                                 // 長按拖曳狀態
+        let memoAutoScrollTimer = null;
+        let memoLastTouch = 0;
+        let memoLastTap = { id: null, time: 0, x: 0, y: 0 };
+        let memoCalAnchor = new Date();                      // 小月曆目前顯示的月份
+        let memoSelectedDate = null;                         // 小月曆中選取（查看行程內容）的日期
+        let memoSyncAlertAt = 0;
+        let memoHashPushed = false;
+        const MEMO_LONG_PRESS_MS = 400;
+        const MEMO_MOVE_TOLERANCE = 8;
+        const MEMO_DOUBLE_TAP_MS = 400;
+
+        function memoSyncError(err) {
+            const now = Date.now();
+            if (now - memoSyncAlertAt < 5000) return;
+            memoSyncAlertAt = now;
+            alert('雲端同步失敗：' + (err && err.message ? err.message : err));
+        }
+        function memoCloud(p) { if (p && typeof p.catch === 'function') p.catch(memoSyncError); }
+        function memoSort() { memoItems.sort((a, b) => (a.order - b.order) || b.id.localeCompare(a.id)); }
+
+        // 雲端資料更新
+        dbMemos.on('value', (snap) => {
+            const v = snap.val() || {};
+            memoItems = Object.keys(v).filter(k => v[k] && typeof v[k].text === 'string')
+                .map(k => ({ id: k, text: v[k].text, order: (typeof v[k].order === 'number') ? v[k].order : 0 }));
+            memoSort();
+            if (memoPageIsOpen()) memoRemoteRender();
+        });
+
+        function memoRemoteRender() {
+            if ((memoDrag && memoDrag.active) || memoEditing) { memoRenderPending = true; return; }
+            renderMemoPage();
+        }
+
+        // ---------- 開啟／關閉簡易筆記頁 ----------
+        function memoPageIsOpen() {
+            const p = document.getElementById('memoPage');
+            return !!p && p.style.display !== 'none';
+        }
+
+        function openMemoPage(pushHash) {
+            memoCalAnchor = new Date();
+            memoSelectedDate = null;
+            memoEditing = null;
+            document.getElementById('memoPage').style.display = 'flex';
+            document.body.style.overflow = 'hidden';
+            if (pushHash !== false && location.hash !== '#memo') { memoHashPushed = true; location.hash = 'memo'; }
+            renderMemoPage();
+            const sc = document.getElementById('memoBottom');
+            if (sc) sc.scrollTop = 0;
+        }
+
+        function closeMemoPage() {
+            memoFinishEdit();
+            document.getElementById('memoPage').style.display = 'none';
+            document.body.style.overflow = '';
+            if (location.hash === '#memo') {
+                if (memoHashPushed) { memoHashPushed = false; history.back(); }
+                else history.replaceState(null, '', location.pathname + location.search);
+            }
+        }
+
+        // 手機的返回鍵、或網址帶 #memo（例如把這頁加到主畫面）
+        window.addEventListener('hashchange', () => {
+            if (location.hash === '#memo') { if (!memoPageIsOpen()) openMemoPage(false); }
+            else if (memoPageIsOpen()) closeMemoPage();
+        });
+
+        function renderMemoPageIfOpen() { if (memoPageIsOpen()) { renderMemoCal(); renderMemoBottom(); } }
+
+        function renderMemoPage() {
+            const now = new Date();
+            document.getElementById('memoToday').innerText = now.getFullYear() + '/' + calPad(now.getMonth() + 1) + '/' + calPad(now.getDate()) + ' 週' + CAL_WEEKDAYS[(now.getDay() + 6) % 7];
+            renderMemoCal();
+            renderMemoBottom();
+        }
+
+        // ---------- 小月曆（沿用主月曆的行程、圖案、國定假日；沒有周曆）----------
+        function renderMemoCal() {
+            const y = memoCalAnchor.getFullYear(), m = memoCalAnchor.getMonth();
+            document.getElementById('memoCalTitle').innerText = y + '年' + (m + 1) + '月';
+            const map = calMemoMap();
+            const todayStr = calDateStr(new Date());
+            const offset = (new Date(y, m, 1).getDay() + 6) % 7;     // 週一為每週的第一天
+            const daysInMonth = new Date(y, m + 1, 0).getDate();
+            const rows = Math.ceil((offset + daysInMonth) / 7);
+            let cells = '';
+            for (let i = 0; i < rows * 7; i++) {
+                const d = new Date(y, m, 1 - offset + i);
+                const ds = calDateStr(d);
+                const memos = calMemosOn(map, ds);
+                const cls = 'mcal-cell' + (d.getMonth() !== m ? ' other' : '') + (ds === todayStr ? ' today' : '') +
+                    (CAL_HOLIDAYS[ds] ? ' holiday' : '') + (memos.length ? ' has-events' : '') + (ds === memoSelectedDate ? ' selected' : '');
+                cells += `<div class="${cls}" data-date="${ds}" title="${CAL_HOLIDAYS[ds] || ''}" onclick="memoCalClick('${ds}')">` +
+                    `<span class="mcal-num">${d.getDate()}</span>` +
+                    (memos.length ? `<span class="mcal-mark">${calIconsHtml(memos)}</span>` : '') + `</div>`;
+            }
+            document.getElementById('memoCalBody').innerHTML =
+                `<div class="mcal-weekdays">${CAL_WEEKDAYS.map(w => `<span>${w}</span>`).join('')}</div>` +
+                `<div class="mcal-grid">${cells}</div>`;
+        }
+
+        function memoCalShift(dir) {
+            memoCalAnchor = new Date(memoCalAnchor.getFullYear(), memoCalAnchor.getMonth() + dir, 1);
+            renderMemoCal();
+        }
+        function memoCalToday() { memoCalAnchor = new Date(); renderMemoCal(); }
+
+        // 點有行程的日期：下方改顯示當天行程內容；沒有行程的日期不做事
+        function memoCalClick(ds) {
+            if (calMemosOn(calMemoMap(), ds).length === 0) return;
+            memoFinishEdit();
+            memoSelectedDate = ds;
+            renderMemoCal();
+            renderMemoBottom();
+            const b = document.getElementById('memoBottom');
+            if (b) b.scrollTop = 0;
+        }
+
+        // 右上角 ×：關閉行程內容，回到 MEMO&IDEA
+        function memoCloseDay() {
+            memoSelectedDate = null;
+            renderMemoCal();
+            renderMemoBottom();
+        }
+
+        function renderMemoBottom() {
+            const daySec = document.getElementById('memoDaySection');
+            const listSec = document.getElementById('memoListSection');
+            if (memoSelectedDate) {
+                const memos = calMemosOn(calMemoMap(), memoSelectedDate);
+                if (memos.length) {
+                    const d = calParseDate(memoSelectedDate);
+                    document.getElementById('memoDayTitle').innerText = (d.getMonth() + 1) + '/' + d.getDate() + '（' + CAL_WEEKDAYS[(d.getDay() + 6) % 7] + '）行程 共 ' + memos.length + ' 筆';
+                    document.getElementById('memoDayList').innerHTML = memos.map(n => buildSecretaryItemHtml(n, true)).join('');
+                    daySec.style.display = 'block';
+                    listSec.style.display = 'none';
+                    return;
+                }
+                memoSelectedDate = null;
+            }
+            daySec.style.display = 'none';
+            listSec.style.display = 'block';
+            renderMemoList();
+        }
+
+        // ---------- MEMO&IDEA 備忘錄 ----------
+        function memoBuildViewItem(m) {
+            const el = document.createElement('div');
+            el.className = 'memo-item';
+            el.dataset.id = m.id;
+            const tx = document.createElement('div');
+            tx.className = 'memo-text';
+            tx.textContent = m.text;
+            const del = document.createElement('button');
+            del.type = 'button';
+            del.className = 'memo-del';
+            del.title = '刪除';
+            del.textContent = '−';
+            del.onclick = (e) => { e.stopPropagation(); memoDelete(m.id); };
+            el.appendChild(tx);
+            el.appendChild(del);
+            return el;
+        }
+
+        function memoBuildEditItem(m) {
+            const el = document.createElement('div');
+            el.className = 'memo-item editing';
+            el.dataset.id = m ? m.id : 'new';
+            const ta = document.createElement('textarea');
+            ta.id = 'memoEditArea';
+            ta.className = 'memo-edit';
+            ta.rows = 1;
+            ta.value = m ? m.text : ((memoEditing && memoEditing.prefix) || '');
+            ta.placeholder = '輸入備忘或 idea…';
+            ta.addEventListener('input', () => memoAutoResize(ta));
+            ta.addEventListener('blur', () => { setTimeout(() => { if (ta.isConnected) memoFinishEdit(); }, 0); });
+            ta.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape') memoCancelEdit();
+                else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); memoFinishEdit(); }
+            });
+            const ok = document.createElement('button');
+            ok.type = 'button';
+            ok.className = 'memo-ok';
+            ok.title = '完成';
+            ok.textContent = '✓';
+            ok.onclick = (e) => { e.stopPropagation(); memoFinishEdit(); };
+            el.appendChild(ta);
+            el.appendChild(ok);
+            return el;
+        }
+
+        function memoAutoResize(ta) {
+            ta.style.height = 'auto';
+            ta.style.height = (ta.scrollHeight + 2) + 'px';
+        }
+
+        function renderMemoList() {
+            const list = document.getElementById('memoList');
+            if (!list) return;
+            memoRenderPending = false;
+            list.innerHTML = '';
+            if (memoEditing && memoEditing.isNew) list.appendChild(memoBuildEditItem(null));
+            memoItems.forEach(m => {
+                list.appendChild((memoEditing && !memoEditing.isNew && memoEditing.id === m.id) ? memoBuildEditItem(m) : memoBuildViewItem(m));
+            });
+            if (memoItems.length === 0 && !memoEditing) {
+                const hint = document.createElement('div');
+                hint.className = 'memo-empty';
+                hint.textContent = '點右上角的 ＋ 新增第一則備忘';
+                list.appendChild(hint);
+            }
+            const ta = document.getElementById('memoEditArea');
+            if (ta) {
+                memoAutoResize(ta);
+                ta.focus();
+                try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch (e) {}
+            }
+        }
+
+        function memoDatePrefix() {
+            const n = new Date();
+            return n.getFullYear() + '/' + calPad(n.getMonth() + 1) + '/' + calPad(n.getDate()) + ' - ';
+        }
+
+        function memoAdd() {
+            memoFinishEdit();
+            memoEditing = { id: 'new', isNew: true, prefix: memoDatePrefix() };
+            const bt = document.getElementById('memoBottom');
+            if (bt) bt.scrollTop = 0;
+            renderMemoList();
+        }
+
+        function memoStartEdit(id) {
+            memoFinishEdit();
+            memoEditing = { id: id, isNew: false };
+            renderMemoList();
+        }
+
+        function memoCancelEdit() {
+            memoEditing = null;
+            renderMemoList();
+        }
+
+        // 結束編輯並儲存（點到別處、按 ✓ 或 Ctrl+Enter）：新的內容空白就不建立；舊的清空則維持原樣
+        function memoFinishEdit() {
+            if (!memoEditing) return;
+            const ta = document.getElementById('memoEditArea');
+            const text = ta ? ta.value.replace(/[ \t\r\n]+$/, '') : '';
+            const ed = memoEditing;
+            memoEditing = null;
+            if (ed.isNew) {
+                if (text.trim() !== '' && text.trim() !== (ed.prefix || '').trim()) memoCreate(text);
+            } else {
+                const m = memoItems.find(x => x.id === ed.id);
+                if (m && text.trim() !== '' && text !== m.text) memoUpdate(ed.id, text);
+            }
+            renderMemoList();
+        }
+
+        // 新增的放在最上面（order 比現有的都小），舊的往下
+        function memoCreate(text) {
+            const id = Date.now().toString();
+            const minOrder = memoItems.length ? Math.min.apply(null, memoItems.map(m => m.order)) : 0;
+            const item = { id: id, text: text, order: minOrder - 1 };
+            memoItems.push(item);
+            memoSort();
+            memoCloud(dbMemos.child(id).set({ id: id, text: text, order: item.order }));
+        }
+
+        function memoUpdate(id, text) {
+            const m = memoItems.find(x => x.id === id);
+            if (m) m.text = text;
+            memoCloud(dbMemos.child(id).update({ text: text }));
+        }
+
+        function memoDelete(id) {
+            memoFinishEdit();
+            if (!confirm('確定要刪除這則備忘嗎？')) return;
+            memoItems = memoItems.filter(m => m.id !== id);
+            memoCloud(dbMemos.child(id).remove());
+            renderMemoList();
+        }
+
+        // ---------- 長按上下搬移、點兩下編輯（手機、電腦皆可）----------
+        function memoPress(e, x, y) {
+            const t = e.target;
+            if (!t || !t.closest) return;
+            if (t.closest('button, textarea, a')) return;
+            const item = t.closest('.memo-item');
+            if (!item || item.classList.contains('editing')) return;
+            memoDragReset();
+            memoDrag = { item: item, id: item.dataset.id, startX: x, startY: y, lastY: y, active: false, timer: null };
+            memoDrag.timer = setTimeout(memoDragActivate, MEMO_LONG_PRESS_MS);
+        }
+
+        function memoDragActivate() {
+            if (!memoDrag) return;
+            memoDrag.timer = null;
+            if (document.querySelectorAll('#memoList .memo-item:not(.editing)').length < 2) return;   // 只有一則就不用搬移
+            memoDrag.active = true;
+            memoDrag.item.classList.add('dragging');
+            document.body.classList.add('sec-no-select');
+            const sel = window.getSelection && window.getSelection();
+            if (sel) sel.removeAllRanges();
+            if (navigator.vibrate) { try { navigator.vibrate(30); } catch (err) {} }
+            memoAutoScrollTimer = setInterval(memoAutoScroll, 16);
+        }
+
+        function memoMove(x, y) {
+            if (!memoDrag) return;
+            if (!memoDrag.active) {
+                if (Math.abs(x - memoDrag.startX) > MEMO_MOVE_TOLERANCE || Math.abs(y - memoDrag.startY) > MEMO_MOVE_TOLERANCE) memoDragReset();
+                return;
+            }
+            memoDrag.lastY = y;
+            memoReorderByY(y);
+        }
+
+        function memoReorderByY(y) {
+            if (!memoDrag || !memoDrag.active) return;
+            const list = document.getElementById('memoList');
+            const dragged = memoDrag.item;
+            const others = Array.from(list.querySelectorAll('.memo-item:not(.editing)')).filter(el => el !== dragged);
+            let before = null;
+            for (const el of others) {
+                const r = el.getBoundingClientRect();
+                if (y < r.top + r.height / 2) { before = el; break; }
+            }
+            if (before) {
+                if (dragged.nextElementSibling !== before) list.insertBefore(dragged, before);
+            } else if (others.length > 0) {
+                const last = others[others.length - 1];
+                if (last.nextElementSibling !== dragged) list.insertBefore(dragged, last.nextSibling);
+            }
+        }
+
+        function memoAutoScroll() {
+            if (!memoDrag || !memoDrag.active) return;
+            const sc = document.getElementById('memoBottom');
+            if (!sc) return;
+            const r = sc.getBoundingClientRect();
+            const y = memoDrag.lastY;
+            let dy = 0;
+            if (y < r.top + 50) dy = -10;
+            else if (y > r.bottom - 50) dy = 10;
+            if (dy !== 0) { sc.scrollTop += dy; memoReorderByY(y); }
+        }
+
+        function memoDragReset() {
+            if (!memoDrag) return;
+            if (memoDrag.timer) clearTimeout(memoDrag.timer);
+            if (memoAutoScrollTimer) { clearInterval(memoAutoScrollTimer); memoAutoScrollTimer = null; }
+            memoDrag.item.classList.remove('dragging');
+            document.body.classList.remove('sec-no-select');
+            memoDrag = null;
+        }
+
+        function memoRelease() {
+            if (!memoDrag) return;
+            const d = memoDrag;
+            if (d.active) {
+                // 依畫面上的新順序，重新編號並同步到雲端
+                const ids = Array.from(document.querySelectorAll('#memoList .memo-item:not(.editing)')).map(el => el.dataset.id);
+                const upd = {};
+                ids.forEach((id, i) => { const m = memoItems.find(x => x.id === id); if (m) m.order = i; upd[id + '/order'] = i; });
+                memoSort();
+                memoCloud(dbMemos.update(upd));
+                memoDragReset();
+                renderMemoList();
+                return;
+            }
+            memoDragReset();
+            // 沒有拖曳：視為點一下；400 毫秒內在同一則點兩下 → 進入編輯
+            const now = Date.now();
+            if (memoLastTap.id === d.id && now - memoLastTap.time <= MEMO_DOUBLE_TAP_MS && Math.hypot(d.startX - memoLastTap.x, d.startY - memoLastTap.y) < 30) {
+                memoLastTap = { id: null, time: 0, x: 0, y: 0 };
+                memoStartEdit(d.id);
+            } else {
+                memoLastTap = { id: d.id, time: now, x: d.startX, y: d.startY };
+            }
+        }
+
+        function initMemoList() {
+            const list = document.getElementById('memoList');
+            list.addEventListener('touchstart', (e) => {
+                memoLastTouch = Date.now();
+                if (e.touches.length !== 1) { memoDragReset(); return; }
+                const t = e.touches[0];
+                memoPress(e, t.clientX, t.clientY);
+            }, { passive: true });
+            list.addEventListener('touchmove', (e) => {
+                memoLastTouch = Date.now();
+                if (!memoDrag) return;
+                if (memoDrag.active && e.cancelable) e.preventDefault();   // 拖曳中不要讓頁面跟著捲動
+                const t = e.touches[0];
+                memoMove(t.clientX, t.clientY);
+            }, { passive: false });
+            list.addEventListener('touchend', () => { memoLastTouch = Date.now(); memoRelease(); });
+            list.addEventListener('touchcancel', () => { memoLastTouch = Date.now(); memoRelease(); });
+            list.addEventListener('mousedown', (e) => {
+                if (e.button !== 0 || Date.now() - memoLastTouch < 800) return;   // 略過觸控後瀏覽器補發的滑鼠事件
+                memoPress(e, e.clientX, e.clientY);
+            });
+            window.addEventListener('mousemove', (e) => memoMove(e.clientX, e.clientY));
+            window.addEventListener('mouseup', () => { if (Date.now() - memoLastTouch < 800) return; memoRelease(); });
+            list.addEventListener('contextmenu', (e) => { if (memoDrag) e.preventDefault(); });
+        }
+        initMemoList();
+
+        // 網址帶 #memo（重新整理、或把這頁加到主畫面）時，直接開啟簡易筆記頁
+        if (location.hash === '#memo') openMemoPage(false);
 
         function renderCategorySelects() {
             const mainSelect = document.getElementById('noteCategory');
