@@ -631,6 +631,7 @@
         #memoPageBtn, #headerBgMenuBtn { background: transparent !important; border: none !important; box-shadow: none !important; }
         #memoPageBtn { font-size: 18px; width: 26px; height: 26px; }
         #headerBgMenuBtn { font-size: 18px; width: 26px; height: 26px; color: #fff; text-shadow: 0 0 3px rgba(0,0,0,0.6); }
+        .memo-date { color: #BBFF00; }
     </style>
 </head>
 <body>
@@ -3607,7 +3608,16 @@
             el.dataset.id = m.id;
             const tx = document.createElement('div');
             tx.className = 'memo-text';
-            tx.textContent = m.text;
+            const dm = m.text.match(/^(\d{4}\/\d{2}\/\d{2})(.*)$/s);
+            if (dm) {
+                const ds = document.createElement('span');
+                ds.className = 'memo-date';
+                ds.textContent = dm[1];
+                tx.appendChild(ds);
+                tx.appendChild(document.createTextNode(dm[2]));
+            } else {
+                tx.textContent = m.text;
+            }
             const del = document.createElement('button');
             del.type = 'button';
             del.className = 'memo-del';
