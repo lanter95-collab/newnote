@@ -641,6 +641,11 @@
         .memo-item { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
         .memo-item.editing { -webkit-user-select: text; user-select: text; }
         .memo-item.dragging { transform: scale(1.03); box-shadow: 0 8px 22px rgba(0,0,0,0.28); outline: 2px solid var(--primary-color); background: var(--card-bg); position: relative; z-index: 5; }
+        /* MEMO&IDEA：內容超過兩行自動收合，點 🔽 展開、🔼 收合 */
+        .memo-body { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; }
+        .memo-text.collapsed { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+        .memo-toggle { display: none; align-self: flex-start; margin: 2px 0 0 0; padding: 0 4px; height: 22px; border: none; background: none; font-size: 14px; line-height: 22px; cursor: pointer; }
+        .memo-toggle:active { opacity: 0.6; }
     </style>
 </head>
 <body>
@@ -3663,10 +3668,55 @@
             del.title = '刪除';
             del.textContent = '−';
             del.onclick = (e) => { e.stopPropagation(); memoDelete(m.id); };
-            el.appendChild(tx);
+            const body = document.createElement('div');
+            body.className = 'memo-body';
+            body.appendChild(tx);
+            const tg = document.createElement('button');
+            tg.type = 'button';
+            tg.className = 'memo-toggle';
+            tg.onclick = (e) => { e.stopPropagation(); memoToggleExpand(m.id); };
+            body.appendChild(tg);
+            if (!memoExpandedIds.has(m.id)) tx.classList.add('collapsed');
+            el.appendChild(body);
             el.appendChild(del);
             return el;
         }
+
+        // 超過兩行才顯示三角形按鈕；沒超過就不顯示
+        const memoExpandedIds = new Set();
+        function memoCheckOverflow() {
+            document.querySelectorAll('#memoList .memo-item:not(.editing)').forEach(el => {
+                const tx = el.querySelector('.memo-text');
+                const tg = el.querySelector('.memo-toggle');
+                if (!tx || !tg || tx.clientWidth === 0) return;
+                const id = el.dataset.id;
+                const wasCollapsed = tx.classList.contains('collapsed');
+                tx.classList.add('collapsed');
+                const overflow = tx.scrollHeight > tx.clientHeight + 1;
+                if (!overflow) {
+                    tx.classList.remove('collapsed');
+                    tg.style.display = 'none';
+                    return;
+                }
+                tg.style.display = 'block';
+                if (memoExpandedIds.has(id)) { tx.classList.remove('collapsed'); tg.textContent = '🔼'; tg.title = '收合'; }
+                else { tg.textContent = '🔽'; tg.title = '展開'; }
+            });
+        }
+        function memoToggleExpand(id) {
+            if (memoExpandedIds.has(id)) memoExpandedIds.delete(id); else memoExpandedIds.add(id);
+            const el = document.querySelector('#memoList .memo-item[data-id="' + id + '"]');
+            if (el) {
+                const tx = el.querySelector('.memo-text');
+                if (tx) tx.classList.toggle('collapsed', !memoExpandedIds.has(id));
+            }
+            memoCheckOverflow();
+        }
+        (function () {
+            const l = document.getElementById('memoList');
+            if (l && window.ResizeObserver) new ResizeObserver(() => memoCheckOverflow()).observe(l);
+            window.addEventListener('resize', memoCheckOverflow);
+        })();
 
         function memoBuildEditItem(m) {
             const el = document.createElement('div');
@@ -3715,6 +3765,7 @@
                 hint.textContent = '點右上角的 ＋ 新增第一則備忘';
                 list.appendChild(hint);
             }
+            memoCheckOverflow();
             const ta = document.getElementById('memoEditArea');
             if (ta) {
                 memoAutoResize(ta);
