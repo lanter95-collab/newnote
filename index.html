@@ -3546,6 +3546,25 @@
             try { localStorage.setItem('memoCalMarks', JSON.stringify([...memoCalMarks])); } catch (e) {}
         }
 
+        // 標示的日期同步在雲端：settings/memoCalMarks/{yyyy-mm-dd} = true（電腦、手機共用）
+        const dbCalMarks = dbSettings.child('memoCalMarks');
+        let memoCalMarksMigrated = false;
+        try { memoCalMarksMigrated = localStorage.getItem('memoCalMarksMigrated') === '1'; } catch (e) {}
+        dbCalMarks.on('value', (snap) => {
+            const val = snap.val() || {};
+            // 第一次連上雲端：把這台裝置先前只存在本機的標示一併上傳（只做一次）
+            if (!memoCalMarksMigrated) {
+                memoCalMarksMigrated = true;
+                try { localStorage.setItem('memoCalMarksMigrated', '1'); } catch (e) {}
+                const upd = {};
+                memoCalMarks.forEach(ds => { if (!val[ds]) { upd[ds] = true; val[ds] = true; } });
+                if (Object.keys(upd).length) memoCloud(dbCalMarks.update(upd));
+            }
+            memoCalMarks = new Set(Object.keys(val).filter(k => val[k]));
+            memoCalSaveMarks();
+            if (memoPageIsOpen()) renderMemoCal();
+        }, memoSyncError);
+
         function renderMemoCal() {
             const y = memoCalAnchor.getFullYear(), m = memoCalAnchor.getMonth();
             document.getElementById('memoCalTitle').innerText = y + '年' + (m + 1) + '月';
@@ -3578,7 +3597,8 @@
 
         // 點有行程的日期：下方改顯示當天行程內容；沒有行程的日期不做事
         function memoCalClick(ds) {
-            if (memoCalMarks.has(ds)) memoCalMarks.delete(ds); else memoCalMarks.add(ds);
+            if (memoCalMarks.has(ds)) { memoCalMarks.delete(ds); memoCloud(dbCalMarks.child(ds).remove()); }
+            else { memoCalMarks.add(ds); memoCloud(dbCalMarks.child(ds).set(true)); }
             memoCalSaveMarks();
             if (calMemosOn(calMemoMap(), ds).length === 0) { renderMemoCal(); return; }
             memoFinishEdit();
