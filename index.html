@@ -637,6 +637,10 @@
         @media (prefers-color-scheme: dark) { :root { --mcal-mark-bg: #2f5f8f; } }
         .mcal-cell { cursor: pointer; }
         .mcal-cell.marked, .mcal-cell.marked.holiday { background: var(--mcal-mark-bg); }
+        /* 長按拖曳：整列禁止選字/長按選單，拖曳中有明顯的浮起效果 */
+        .memo-item { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+        .memo-item.editing { -webkit-user-select: text; user-select: text; }
+        .memo-item.dragging { transform: scale(1.03); box-shadow: 0 8px 22px rgba(0,0,0,0.28); outline: 2px solid var(--primary-color); background: var(--card-bg); position: relative; z-index: 5; }
     </style>
 </head>
 <body>
@@ -3468,7 +3472,7 @@
         let memoSyncAlertAt = 0;
         let memoHashPushed = false;
         const MEMO_LONG_PRESS_MS = 400;
-        const MEMO_MOVE_TOLERANCE = 8;
+        const MEMO_MOVE_TOLERANCE = 12;
         const MEMO_DOUBLE_TAP_MS = 400;
 
         function memoSyncError(err) {
