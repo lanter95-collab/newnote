@@ -632,6 +632,11 @@
         #memoPageBtn { font-size: 18px; width: 26px; height: 26px; }
         #headerBgMenuBtn { font-size: 18px; width: 26px; height: 26px; color: #fff; text-shadow: 0 0 3px rgba(0,0,0,0.6); }
         .memo-date { color: #BBFF00; }
+        /* 簡易筆記月曆：點一下標示淺藍色，再點一下恢復 */
+        :root { --mcal-mark-bg: #cfe8ff; }
+        @media (prefers-color-scheme: dark) { :root { --mcal-mark-bg: #2f5f8f; } }
+        .mcal-cell { cursor: pointer; }
+        .mcal-cell.marked, .mcal-cell.marked.holiday { background: var(--mcal-mark-bg); }
     </style>
 </head>
 <body>
@@ -3533,6 +3538,14 @@
         }
 
         // ---------- 小月曆（沿用主月曆的行程、圖案、國定假日；沒有周曆）----------
+        let memoCalMarks = (function () {
+            try { const a = JSON.parse(localStorage.getItem('memoCalMarks') || '[]'); return new Set(Array.isArray(a) ? a : []); }
+            catch (e) { return new Set(); }
+        })();
+        function memoCalSaveMarks() {
+            try { localStorage.setItem('memoCalMarks', JSON.stringify([...memoCalMarks])); } catch (e) {}
+        }
+
         function renderMemoCal() {
             const y = memoCalAnchor.getFullYear(), m = memoCalAnchor.getMonth();
             document.getElementById('memoCalTitle').innerText = y + '年' + (m + 1) + '月';
@@ -3547,7 +3560,7 @@
                 const ds = calDateStr(d);
                 const memos = calMemosOn(map, ds);
                 const cls = 'mcal-cell' + (d.getMonth() !== m ? ' other' : '') + (ds === todayStr ? ' today' : '') +
-                    (CAL_HOLIDAYS[ds] ? ' holiday' : '') + (memos.length ? ' has-events' : '') + (ds === memoSelectedDate ? ' selected' : '');
+                    (CAL_HOLIDAYS[ds] ? ' holiday' : '') + (memos.length ? ' has-events' : '') + (ds === memoSelectedDate ? ' selected' : '') + (memoCalMarks.has(ds) ? ' marked' : '');
                 cells += `<div class="${cls}" data-date="${ds}" title="${CAL_HOLIDAYS[ds] || ''}" onclick="memoCalClick('${ds}')">` +
                     `<span class="mcal-num">${d.getDate()}</span>` +
                     (memos.length ? `<span class="mcal-mark">${calIconsHtml(memos)}</span>` : '') + `</div>`;
@@ -3565,7 +3578,9 @@
 
         // 點有行程的日期：下方改顯示當天行程內容；沒有行程的日期不做事
         function memoCalClick(ds) {
-            if (calMemosOn(calMemoMap(), ds).length === 0) return;
+            if (memoCalMarks.has(ds)) memoCalMarks.delete(ds); else memoCalMarks.add(ds);
+            memoCalSaveMarks();
+            if (calMemosOn(calMemoMap(), ds).length === 0) { renderMemoCal(); return; }
             memoFinishEdit();
             memoSelectedDate = ds;
             renderMemoCal();
