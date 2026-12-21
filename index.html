@@ -646,6 +646,11 @@
         .memo-text.collapsed { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
         .memo-toggle { display: none; align-self: flex-start; margin: 2px 0 0 0; padding: 0 4px; height: 22px; border: none; background: none; font-size: 14px; line-height: 22px; cursor: pointer; }
         .memo-toggle:active { opacity: 0.6; }
+        /* 行程（幾月幾日～幾月幾日）標籤 */
+        :root { --reminder-trip-bg: #e3f0ff; --reminder-trip-text: #1a5fb4; }
+        @media (prefers-color-scheme: dark) { :root { --reminder-trip-bg: #1d3550; --reminder-trip-text: #8fc2ff; } }
+        .reminder-badge.trip { background: var(--reminder-trip-bg); color: var(--reminder-trip-text); }
+        .cal-trip-label { max-width: 100%; box-sizing: border-box; padding: 0 3px; margin-top: 1px; font-size: 10px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--reminder-trip-text); background: var(--reminder-trip-bg); border-radius: 3px; pointer-events: none; }
     </style>
 </head>
 <body>
@@ -734,6 +739,12 @@
                         <button type="button" id="drawToggleBtn" class="draw-toggle-btn" onclick="toggleDrawMode()" title="手寫畫圖">🎨</button>
                     </div>
                     <div class="reminder-col" id="inputReminderCol">
+                        <div class="reminder-group">
+                            <span class="reminder-label">📆行程</span>
+                            <input type="date" id="inputTripStart" class="reminder-datetime" title="開始日期">
+                            <span class="reminder-label">～</span>
+                            <input type="date" id="inputTripEnd" class="reminder-datetime" title="結束日期（只有一天可不填）">
+                        </div>
                         <div class="reminder-group">
                             <span class="reminder-label">⏰主要通知</span>
                             <input type="datetime-local" id="inputRemindAt" class="reminder-datetime">
@@ -831,6 +842,12 @@
 
             <div class="reminder-row-scroll">
                 <div class="reminder-row-inner">
+                    <div class="reminder-group">
+                        <span class="reminder-label">📆行程</span>
+                        <input type="date" id="editTripStart" class="reminder-datetime" title="開始日期">
+                        <span class="reminder-label">～</span>
+                        <input type="date" id="editTripEnd" class="reminder-datetime" title="結束日期（只有一天可不填）">
+                    </div>
                     <div class="reminder-group">
                         <span class="reminder-label">⏰主要通知</span>
                         <input type="datetime-local" id="editRemindAt" class="reminder-datetime">
@@ -1245,6 +1262,8 @@
             document.getElementById('noteContent').innerHTML = '';
             document.getElementById('noteKeywords').value = '';
             document.getElementById('noteCategory').value = '';
+            document.getElementById('inputTripStart').value = '';
+            document.getElementById('inputTripEnd').value = '';
             document.getElementById('inputRemindAt').value = '';
             document.getElementById('inputRepeat').value = 'none';
             document.getElementById('inputExtraRemindAt').value = '';
@@ -1280,6 +1299,8 @@
                 document.getElementById('suggestionBox').innerHTML = '';
             } else {
                 // 非 Secretary 不使用通知功能，清空避免殘留
+                document.getElementById('inputTripStart').value = '';
+                document.getElementById('inputTripEnd').value = '';
                 document.getElementById('inputRemindAt').value = '';
                 document.getElementById('inputRepeat').value = 'none';
                 document.getElementById('inputExtraRemindAt').value = '';
@@ -2894,14 +2915,30 @@
         let secretaryOrder = [];   // 使用者自訂的排序（存放筆記 id，同步在 Firebase）
 
         function isReminderNote(n) {
-            return !!(n.remindAt || n.extraRemindAt);
+            return !!(n.remindAt || n.extraRemindAt || n.tripStart);
+        }
+
+        // 行程日期整理：只填結束日 → 當作單日；結束早於開始 → 對調；結束 = 開始 → 視為單日
+        function normalizeTrip(a, b) {
+            let start = a || '', end = b || '';
+            if (!start && end) { start = end; end = ''; }
+            if (start && end && end < start) { const t = start; start = end; end = t; }
+            if (end === start) end = '';
+            return { start: start, end: end };
+        }
+        function tripLastDay(n) { return n.tripEnd || n.tripStart || ''; }
+        function formatTripBadge(n) {
+            const weekDays = ['日', '一', '二', '三', '四', '五', '六'];
+            const curY = new Date().getFullYear();
+            const f = (ds) => { const d = calParseDate(ds); return (d.getFullYear() !== curY ? d.getFullYear() + '/' : '') + (d.getMonth() + 1) + '/' + d.getDate() + '(' + weekDays[d.getDay()] + ')'; };
+            return f(n.tripStart) + (n.tripEnd ? ' ～ ' + f(n.tripEnd) : '');
         }
 
         // 已結束：沒有重複提醒，且主要／提前通知的日期都早於今天（當天的待辦會留到當天結束，隔天才移除）
         // 每天、每週、每月重複提醒的，一直保留
         function secretaryNoteEnded(n, todayStr) {
             if ((n.repeat && n.repeat !== 'none') || (n.extraRepeat && n.extraRepeat !== 'none')) return false;
-            const last = [n.remindAt, n.extraRemindAt].filter(Boolean).map(x => x.slice(0, 10)).sort().pop();
+            const last = [n.remindAt, n.extraRemindAt].filter(Boolean).map(x => x.slice(0, 10)).concat(tripLastDay(n) ? [tripLastDay(n)] : []).sort().pop();
             return !!last && last < todayStr;
         }
 
@@ -2914,8 +2951,8 @@
                 if (aPos !== -1 && bPos !== -1) return aPos - bPos;
                 if (aPos !== -1) return -1;
                 if (bPos !== -1) return 1;
-                const aTime = new Date(a.remindAt || a.extraRemindAt).getTime();
-                const bTime = new Date(b.remindAt || b.extraRemindAt).getTime();
+                const aTime = new Date(a.remindAt || a.extraRemindAt || a.tripStart).getTime();
+                const bTime = new Date(b.remindAt || b.extraRemindAt || b.tripStart).getTime();
                 return aTime - bTime;
             });
         }
@@ -2954,12 +2991,13 @@
                 const linkResult = processContentLinks(highlightedContent);
                 finalBodyHtml = parseTodoListHtml(linkResult.html, note.id);
             }
+            const tripBadge = note.tripStart ? `<span class="reminder-badge trip">📆 ${formatTripBadge(note)}</span>` : '';
             const mainBadge = note.remindAt ? `<span class="reminder-badge main">⏰ ${formatReminderBadge(note.remindAt, note.repeat)}</span>` : '';
             const extraBadge = note.extraRemindAt ? `<span class="reminder-badge extra">⏳ ${formatReminderBadge(note.extraRemindAt, note.extraRepeat)}</span>` : '';
             return `
                 <div class="secretary-item" data-id="${note.id}"${readOnly === true ? '' : ` ondblclick="openEditModal('${note.id}')"`}>
                     ${readOnly === true ? '' : `<button class="secretary-delete" onclick="event.stopPropagation(); deleteNote('${note.id}')" title="刪除">×</button>`}
-                    <div class="secretary-badges">${mainBadge}${extraBadge}</div>
+                    <div class="secretary-badges">${tripBadge}${mainBadge}${extraBadge}</div>
                     <div class="secretary-content${note.richText ? ' rich' : ''}">${finalBodyHtml}</div>
                 </div>`;
         }
@@ -3168,13 +3206,24 @@
         let calDetailDate = null;            // 月曆中，目前展開查看內容的日期
         const CAL_WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
         const CAL_ICONS = ['🍀', '🏖️', '🏕️', '🍴', '🍻', '💸'];   // 可選的標示圖案；沒有選過的待辦一律用第一個 🍀
-        // 一天的圖案（不重複，最多 3 個）
-        function calIconsHtml(memos) {
+        // 通知是否落在這一天：單次＝記錄的那天；每月＝之後每個月同一天（當月沒有該日就算月底）；每天、每週不標
+        function calRemindOn(iso, repeat, ds) {
+            if (!iso || iso.length < 10 || repeat === 'daily' || repeat === 'weekly') return false;
+            const start = iso.slice(0, 10);
+            if (repeat !== 'monthly') return ds === start;
+            if (ds < start) return false;
+            const p = ds.split('-').map(Number);
+            const day = parseInt(start.slice(8, 10), 10);
+            const dim = new Date(p[0], p[1], 0).getDate();
+            return p[2] === day || (day > dim && p[2] === dim);
+        }
+        // 一天的圖案（不重複，最多 3 個）：行程日期＝所選圖案（預設 🍀）、主要通知日＝⏰、提前通知日＝⏳
+        function calIconsHtml(memos, ds) {
             const seen = [];
-            memos.forEach(n => {
-                const ic = CAL_ICONS.indexOf(n.icon) >= 0 ? n.icon : CAL_ICONS[0];
-                if (seen.indexOf(ic) < 0) seen.push(ic);
-            });
+            const add = ic => { if (seen.indexOf(ic) < 0) seen.push(ic); };
+            memos.forEach(n => { if (n.tripStart && ds >= n.tripStart && ds <= tripLastDay(n)) add(calNoteIcon(n)); });
+            if (memos.some(n => calRemindOn(n.remindAt, n.repeat, ds))) add('⏰');
+            if (memos.some(n => calRemindOn(n.extraRemindAt, n.extraRepeat, ds))) add('⏳');
             return seen.slice(0, 3).join('');
         }
 
@@ -3289,22 +3338,40 @@
             return calNoteIcon(note) + text;
         }
 
+        function calEsc(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+        // 行程標題：內容第一行（純文字）
+        function secretaryPlainTitle(n) {
+            let t = n.content || '';
+            if (n.richText) { const d = document.createElement('div'); d.innerHTML = t.replace(/<br\s*\/?>/gi, '\n'); t = d.textContent || ''; }
+            return (t.split('\n').map(x => x.trim()).filter(Boolean)[0]) || '';
+        }
         function calPad(n) { return String(n).padStart(2, '0'); }
         function calDateStr(d) { return d.getFullYear() + '-' + calPad(d.getMonth() + 1) + '-' + calPad(d.getDate()); }
         function calParseDate(ds) { const p = ds.split('-').map(Number); return new Date(p[0], p[1] - 1, p[2]); }
 
-        // 以「主要通知」整理待辦事項（提前通知不放進月曆）：
+        // 整理月曆上的待辦事項（行程、主要通知、提前通知）：
         //   單次 → 只標記錄的那一天；每月 → 每個月的同一天都標；每天、每週 → 不標
         function calMemoMap() {
             const byDate = {}, monthly = [];
-            notes.forEach(n => {
-                if (!n.remindAt || n.remindAt.length < 10) return;
-                const rep = n.repeat || 'none';
-                if (rep === 'daily' || rep === 'weekly') return;
-                if (rep === 'monthly') { monthly.push(n); return; }
-                const key = n.remindAt.slice(0, 10);
+            const add = (key, n) => {
                 if (!byDate[key]) byDate[key] = [];
-                byDate[key].push(n);
+                if (byDate[key].indexOf(n) < 0) byDate[key].push(n);
+            };
+            notes.forEach(n => {
+                // 行程：開始日～結束日，每一天都標記
+                if (n.tripStart && n.tripStart.length >= 10) {
+                    const endD = calParseDate(tripLastDay(n));
+                    let d = calParseDate(n.tripStart);
+                    for (let i = 0; i < 400 && d <= endD; i++) {
+                        add(calDateStr(d), n);
+                        d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
+                    }
+                }
+                [[n.remindAt, n.repeat], [n.extraRemindAt, n.extraRepeat]].forEach(([iso, rep]) => {
+                    if (!iso || iso.length < 10 || rep === 'daily' || rep === 'weekly') return;
+                    if (rep === 'monthly') { monthly.push({ note: n, iso: iso }); return; }
+                    add(iso.slice(0, 10), n);
+                });
             });
             return { byDate: byDate, monthly: monthly };
         }
@@ -3314,13 +3381,11 @@
             const list = (map.byDate[ds] || []).slice();
             const p = ds.split('-').map(Number);
             const dim = new Date(p[0], p[1], 0).getDate();
-            map.monthly.forEach(n => {
-                const start = n.remindAt.slice(0, 10);
-                if (ds < start) return;
-                const day = parseInt(start.slice(8, 10), 10);
-                if (p[2] === day || (day > dim && p[2] === dim)) list.push(n);
+            map.monthly.forEach(({ note, iso }) => {
+                if (calRemindOn(iso, 'monthly', ds) && list.indexOf(note) < 0) list.push(note);
             });
-            list.sort((a, b) => a.remindAt.slice(11).localeCompare(b.remindAt.slice(11)));
+            // 沒有時間的行程（整天）排在前面
+            list.sort((x, y) => (x.remindAt ? x.remindAt.slice(11) : '').localeCompare(y.remindAt ? y.remindAt.slice(11) : ''));
             return list;
         }
 
@@ -3413,9 +3478,13 @@
                     const memos = calMemosOn(map, ds);
                     const cls = 'cal-cell' + (d.getMonth() !== m ? ' other-month' : '') + (ds === todayStr ? ' today' : '') + (CAL_HOLIDAYS[ds] ? ' holiday' : '');
                     const pin = memos.length
-                        ? `<button type="button" class="cal-pin" onclick="event.stopPropagation(); calShowDay('${ds}')" title="查看當天 ${memos.length} 筆待辦">${calIconsHtml(memos)}</button>`
+                        ? `<button type="button" class="cal-pin" onclick="event.stopPropagation(); calShowDay('${ds}')" title="查看當天 ${memos.length} 筆待辦">${calIconsHtml(memos, ds)}</button>`
                         : '';
-                    cells += `<div class="${cls}" data-date="${ds}" title="${CAL_HOLIDAYS[ds] || ''}" onclick="calCellClick('${ds}')"><span class="cal-daynum">${d.getDate()}</span>${pin}<span class="cal-lunar">${calLunarText(d)}</span></div>`;
+                    const trips = memos.filter(n => n.tripStart);
+                    const tripLabel = trips.length
+                        ? `<span class="cal-trip-label" title="${calEsc(trips.map(secretaryPlainTitle).join('、'))}">${calEsc(secretaryPlainTitle(trips[0]))}${trips.length > 1 ? '＋' + (trips.length - 1) : ''}</span>`
+                        : '';
+                    cells += `<div class="${cls}" data-date="${ds}" title="${CAL_HOLIDAYS[ds] || ''}" onclick="calCellClick('${ds}')"><span class="cal-daynum">${d.getDate()}</span>${pin}${tripLabel}<span class="cal-lunar">${calLunarText(d)}</span></div>`;
                 }
                 body.innerHTML =
                     `<div class="cal-weekdays">${CAL_WEEKDAYS.map(w => `<span>${w}</span>`).join('')}</div>` +
@@ -3436,7 +3505,7 @@
                     const items = memos.length ? memos.map(buildSecretaryItemHtml).join('') : '<div class="cal-empty">—</div>';
                     days += `<div class="cal-week-day${ds === todayStr ? ' today' : ''}${CAL_HOLIDAYS[ds] ? ' holiday' : ''}" data-date="${ds}" title="${CAL_HOLIDAYS[ds] || ''}">` +
                         `<div class="cal-week-head" onclick="calCellClick('${ds}')"><span>${d.getMonth() + 1}/${d.getDate()}（${CAL_WEEKDAYS[i]}）</span>` +
-                        `<span class="cal-week-head-r">${memos.length ? '<span class="cal-week-icons">' + calIconsHtml(memos) + '</span>' : ''}＋</span></div>` +
+                        `<span class="cal-week-head-r">${memos.length ? '<span class="cal-week-icons">' + calIconsHtml(memos, ds) + '</span>' : ''}＋</span></div>` +
                         `<div class="cal-week-items">${items}</div><div class="cal-week-lunar">${calLunarText(d)}</div></div>`;
                 }
                 body.innerHTML = `<div class="cal-week">${days}</div>`;
@@ -3591,7 +3660,7 @@
                     (CAL_HOLIDAYS[ds] ? ' holiday' : '') + (memos.length ? ' has-events' : '') + (ds === memoSelectedDate ? ' selected' : '') + (memoCalMarks.has(ds) ? ' marked' : '');
                 cells += `<div class="${cls}" data-date="${ds}" title="${CAL_HOLIDAYS[ds] || ''}" onclick="memoCalClick('${ds}')">` +
                     `<span class="mcal-num">${d.getDate()}</span>` +
-                    (memos.length ? `<span class="mcal-mark">${calIconsHtml(memos)}</span>` : '') + `</div>`;
+                    (memos.length ? `<span class="mcal-mark">${calIconsHtml(memos, ds)}</span>` : '') + `</div>`;
             }
             document.getElementById('memoCalBody').innerHTML =
                 `<div class="mcal-weekdays">${CAL_WEEKDAYS.map(w => `<span>${w}</span>`).join('')}</div>` +
@@ -4443,6 +4512,7 @@
             const repeat = document.getElementById('inputRepeat').value;
             const extraRemindAt = document.getElementById('inputExtraRemindAt').value;
             const extraRepeat = document.getElementById('inputExtraRepeat').value;
+            const trip = normalizeTrip(document.getElementById('inputTripStart').value, document.getElementById('inputTripEnd').value);
 
             const allImages = [...tempImages];
 
@@ -4454,11 +4524,14 @@
             // 只有 Secretary 才會有通知設定
             if (isSecretary && remindAt) { noteData.remindAt = remindAt; noteData.repeat = repeat; }
             if (isSecretary && extraRemindAt) { noteData.extraRemindAt = extraRemindAt; noteData.extraRepeat = extraRepeat; }
+            if (isSecretary && trip.start) { noteData.tripStart = trip.start; if (trip.end) noteData.tripEnd = trip.end; }
             db.child(id).set(noteData);
 
             document.getElementById('noteContent').innerHTML = '';
             document.getElementById('noteKeywords').value = '';
             document.getElementById('noteCategory').value = '';
+            document.getElementById('inputTripStart').value = '';
+            document.getElementById('inputTripEnd').value = '';
             document.getElementById('inputRemindAt').value = '';
             document.getElementById('inputRepeat').value = 'none';
             document.getElementById('inputExtraRemindAt').value = '';
@@ -4630,6 +4703,8 @@
             const editIconSel = document.getElementById('editIcon');
             editIconSel.value = note.icon || '🍀';
             if (editIconSel.selectedIndex < 0) editIconSel.value = '🍀';
+            document.getElementById('editTripStart').value = note.tripStart || '';
+            document.getElementById('editTripEnd').value = note.tripEnd || '';
             document.getElementById('editRemindAt').value = note.remindAt || '';
             document.getElementById('editRepeat').value = note.repeat || 'none';
             document.getElementById('editExtraRemindAt').value = note.extraRemindAt || '';
@@ -4647,6 +4722,7 @@
             const repeat = document.getElementById('editRepeat').value;
             const extraRemindAt = document.getElementById('editExtraRemindAt').value;
             const extraRepeat = document.getElementById('editExtraRepeat').value;
+            const trip = normalizeTrip(document.getElementById('editTripStart').value, document.getElementById('editTripEnd').value);
 
             db.child(editingId).update({
                 content: content, 
@@ -4659,7 +4735,9 @@
                 remindAt: remindAt || null,
                 repeat: remindAt ? repeat : null,
                 extraRemindAt: extraRemindAt || null,
-                extraRepeat: extraRemindAt ? extraRepeat : null
+                extraRepeat: extraRemindAt ? extraRepeat : null,
+                tripStart: (isSecretary && trip.start) ? trip.start : null,
+                tripEnd: (isSecretary && trip.start && trip.end) ? trip.end : null
             });
             closeEditModal();
         }
