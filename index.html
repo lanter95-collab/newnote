@@ -651,6 +651,9 @@
         @media (prefers-color-scheme: dark) { :root { --reminder-trip-bg: #1d3550; --reminder-trip-text: #8fc2ff; } }
         .reminder-badge.trip { background: var(--reminder-trip-bg); color: var(--reminder-trip-text); }
         .cal-trip-label { max-width: 100%; box-sizing: border-box; padding: 0 3px; margin-top: 1px; font-size: 10px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--reminder-trip-text); background: var(--reminder-trip-bg); border-radius: 3px; pointer-events: none; }
+        .secretary-pin { position: absolute; top: 0; right: 22px; border: none; background: none; color: var(--text-secondary); font-size: 15px; cursor: pointer; line-height: 1; padding: 3px 4px; }
+        .secretary-pin.on { color: var(--primary-color); }
+        .secretary-badges { padding-right: 46px; }
     </style>
 </head>
 <body>
@@ -3002,6 +3005,7 @@
             return notes.filter(n => isReminderNote(n) && !secretaryNoteEnded(n, todayStr)).sort((a, b) => {
                 // 新建立（還沒被手動排過）的排在最上面，越新越上面，把舊的往下推；
                 // 手動拖曳排過的，依記住的順序排在新的下面
+                if (!!a.secPinned !== !!b.secPinned) return a.secPinned ? -1 : 1;   // 置頂（◆）的永遠在最上面
                 const aPos = secretaryOrder.indexOf(a.id);
                 const bPos = secretaryOrder.indexOf(b.id);
                 if (aPos !== -1 && bPos !== -1) return aPos - bPos;
@@ -3036,6 +3040,12 @@
             return c.indexOf('\n') !== -1;
         }
 
+        function toggleSecretaryPin(id) {
+            const n = notes.find(x => x.id === id);
+            if (!n) return;
+            db.child(id).update({ secPinned: n.secPinned ? null : true });
+        }
+
         function buildSecretaryItemHtml(note, readOnly) {
             let finalBodyHtml;
             if (note.richText) {
@@ -3050,7 +3060,7 @@
             const extraBadge = note.extraRemindAt ? `<span class="reminder-badge extra">⏳ ${formatReminderBadge(note.extraRemindAt, note.extraRepeat)}</span>` : '';
             return `
                 <div class="secretary-item" data-id="${note.id}"${readOnly === true ? '' : ` ondblclick="openEditModal('${note.id}')"`}>
-                    ${readOnly === true ? '' : `<button class="secretary-delete" onclick="event.stopPropagation(); deleteNote('${note.id}')" title="刪除">×</button>`}
+                    ${readOnly === true ? '' : `<button class="secretary-pin${note.secPinned ? ' on' : ''}" onclick="event.stopPropagation(); toggleSecretaryPin('${note.id}')" title="${note.secPinned ? '取消置頂' : '置頂'}">${note.secPinned ? '◆' : '◇'}</button><button class="secretary-delete" onclick="event.stopPropagation(); deleteNote('${note.id}')" title="刪除">×</button>`}
                     <div class="secretary-badges">${tripBadge}${mainBadge}${extraBadge}</div>
                     <div class="secretary-content${note.richText ? ' rich' : ''}">${finalBodyHtml}</div>
                 </div>`;
@@ -3396,7 +3406,7 @@
         //   單次 → 只標記錄的那一天；每月 → 每個月的同一天都標；每天、每週 → 不標
         // 月曆標示規則：
         //   行程（開始～結束）每一天 → 所選的圖案（沒選過就是 🍀）
-        //   沒有行程的待辦：主要通知那天 → ⏰；提前通知那天 → ⏳（單次、每月重複才標；每天、每週不標）
+        //   沒有行程的待辦：主要通知那天 → ⏰（單次、每月重複才標；每天、每週不標）；提前通知不標在月曆上
         //   有行程的待辦：只標行程的日期，通知時間不另外標
         function calMemoMap() {
             const byDate = {}, monthly = [];
@@ -3415,7 +3425,7 @@
                     }
                 }
                 if (n.tripStart) return;      // 有行程的：只標行程的日期；通知時間不另外標示
-                [[n.remindAt, n.repeat, '⏰'], [n.extraRemindAt, n.extraRepeat, '⏳']].forEach(x => {
+                [[n.remindAt, n.repeat, '⏰']].forEach(x => {
                     const at = x[0], rep = x[1] || 'none';
                     if (!at || at.length < 10) return;
                     if (rep === 'daily' || rep === 'weekly') return;
