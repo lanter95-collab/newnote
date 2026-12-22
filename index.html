@@ -748,6 +748,7 @@
                         <div class="reminder-group">
                             <span class="reminder-label">⏰主要通知</span>
                             <input type="datetime-local" id="inputRemindAt" class="reminder-datetime">
+                            <input type="time" id="inputRemindTime" class="reminder-datetime" style="display:none" title="時間（日期同行程開始日）">
                             <select id="inputRepeat" class="reminder-repeat">
                                 <option value="none">單次</option>
                                 <option value="daily">每天</option>
@@ -757,7 +758,9 @@
                         </div>
                         <div class="reminder-group">
                             <span class="reminder-label">⏳提前通知</span>
+                            <label class="reminder-label reminder-sameday"><input type="checkbox" id="inputExtraSameDay"> 當天</label>
                             <input type="datetime-local" id="inputExtraRemindAt" class="reminder-datetime">
+                            <input type="time" id="inputExtraTime" class="reminder-datetime" style="display:none" title="時間（當天）">
                             <select id="inputExtraRepeat" class="reminder-repeat">
                                 <option value="none">單次</option>
                                 <option value="daily">每天</option>
@@ -851,6 +854,7 @@
                     <div class="reminder-group">
                         <span class="reminder-label">⏰主要通知</span>
                         <input type="datetime-local" id="editRemindAt" class="reminder-datetime">
+                        <input type="time" id="editRemindTime" class="reminder-datetime" style="display:none" title="時間（日期同行程開始日）">
                         <select id="editRepeat" class="reminder-repeat">
                             <option value="none">單次</option>
                             <option value="daily">每天</option>
@@ -860,7 +864,9 @@
                     </div>
                     <div class="reminder-group">
                         <span class="reminder-label">⏳提前通知</span>
+                        <label class="reminder-label reminder-sameday"><input type="checkbox" id="editExtraSameDay"> 當天</label>
                         <input type="datetime-local" id="editExtraRemindAt" class="reminder-datetime">
+                        <input type="time" id="editExtraTime" class="reminder-datetime" style="display:none" title="時間（當天）">
                         <select id="editExtraRepeat" class="reminder-repeat">
                             <option value="none">單次</option>
                             <option value="daily">每天</option>
@@ -1263,7 +1269,7 @@
             document.getElementById('noteKeywords').value = '';
             document.getElementById('noteCategory').value = '';
             document.getElementById('inputTripStart').value = '';
-            document.getElementById('inputTripEnd').value = '';
+            document.getElementById('inputTripEnd').value = ''; resetReminderExtras('input');
             document.getElementById('inputRemindAt').value = '';
             document.getElementById('inputRepeat').value = 'none';
             document.getElementById('inputExtraRemindAt').value = '';
@@ -1300,7 +1306,7 @@
             } else {
                 // 非 Secretary 不使用通知功能，清空避免殘留
                 document.getElementById('inputTripStart').value = '';
-                document.getElementById('inputTripEnd').value = '';
+                document.getElementById('inputTripEnd').value = ''; resetReminderExtras('input');
                 document.getElementById('inputRemindAt').value = '';
                 document.getElementById('inputRepeat').value = 'none';
                 document.getElementById('inputExtraRemindAt').value = '';
@@ -2918,6 +2924,49 @@
             return !!(n.remindAt || n.extraRemindAt || n.tripStart);
         }
 
+        // 行程有填日期 → 主要通知只要填「時分」（日期＝行程開始日）
+        // 提前通知勾「當天」→ 只要填「時分」（日期＝行程開始日；沒有行程就用主要通知的日期）；沒勾 → 填完整年月日時分
+        function tripFieldsRefresh(p) {
+            const g = id => document.getElementById(p + id);
+            if (!g('TripStart')) return;
+            const hasTrip = !!(g('TripStart').value || g('TripEnd').value);
+            const sameDay = g('ExtraSameDay').checked;
+            if (hasTrip && !g('RemindTime').value && g('RemindAt').value) g('RemindTime').value = g('RemindAt').value.slice(11, 16);
+            if (sameDay && !g('ExtraTime').value && g('ExtraRemindAt').value) g('ExtraTime').value = g('ExtraRemindAt').value.slice(11, 16);
+            g('RemindAt').style.display = hasTrip ? 'none' : '';
+            g('RemindTime').style.display = hasTrip ? '' : 'none';
+            g('ExtraRemindAt').style.display = sameDay ? 'none' : '';
+            g('ExtraTime').style.display = sameDay ? '' : 'none';
+        }
+        function resetReminderExtras(p) {
+            const g = id => document.getElementById(p + id);
+            g('RemindTime').value = '';
+            g('ExtraTime').value = '';
+            g('ExtraSameDay').checked = false;
+            tripFieldsRefresh(p);
+        }
+        // 讀出新增／編輯視窗的行程與通知時間（存成完整的 YYYY-MM-DDTHH:mm）
+        function collectReminders(p) {
+            const g = id => document.getElementById(p + id);
+            const trip = normalizeTrip(g('TripStart').value, g('TripEnd').value);
+            let remindAt = '', extraRemindAt = '';
+            if (trip.start) { const t = g('RemindTime').value; remindAt = t ? trip.start + 'T' + t : ''; }
+            else remindAt = g('RemindAt').value;
+            if (g('ExtraSameDay').checked) {
+                const t = g('ExtraTime').value;
+                const base = trip.start || (remindAt ? remindAt.slice(0, 10) : '');
+                if (t) {
+                    if (!base) return { error: '提前通知勾了「當天」，請先填行程日期，或主要通知的年月日。' };
+                    extraRemindAt = base + 'T' + t;
+                }
+            } else extraRemindAt = g('ExtraRemindAt').value;
+            return { trip: trip, remindAt: remindAt, extraRemindAt: extraRemindAt };
+        }
+        ['input', 'edit'].forEach(p => {
+            ['TripStart', 'TripEnd'].forEach(f => { const el = document.getElementById(p + f); if (el) { el.addEventListener('input', () => tripFieldsRefresh(p)); el.addEventListener('change', () => tripFieldsRefresh(p)); } });
+            const cb = document.getElementById(p + 'ExtraSameDay'); if (cb) cb.addEventListener('change', () => tripFieldsRefresh(p));
+        });
+
         // 行程日期整理：只填結束日 → 當作單日；結束早於開始 → 對調；結束 = 開始 → 視為單日
         function normalizeTrip(a, b) {
             let start = a || '', end = b || '';
@@ -2925,6 +2974,12 @@
             if (start && end && end < start) { const t = start; start = end; end = t; }
             if (end === start) end = '';
             return { start: start, end: end };
+        }
+        // 行程超過 60 天時再確認一次，避免年份打錯
+        function confirmLongTrip(trip) {
+            if (!trip.start || !trip.end) return true;
+            const days = Math.round((calParseDate(trip.end) - calParseDate(trip.start)) / 86400000) + 1;
+            return days <= 60 || confirm('這個行程共 ' + days + ' 天（' + trip.start + ' ～ ' + trip.end + '），確定嗎？');
         }
         function tripLastDay(n) { return n.tripEnd || n.tripStart || ''; }
         function formatTripBadge(n) {
@@ -2945,15 +3000,14 @@
         function getSecretaryNotes() {
             const todayStr = calDateStr(new Date());
             return notes.filter(n => isReminderNote(n) && !secretaryNoteEnded(n, todayStr)).sort((a, b) => {
-                // 已手動排序過的，依自訂順序；尚未排序的（例如新建立的）排在後面，並依通知時間排列
+                // 新建立（還沒被手動排過）的排在最上面，越新越上面，把舊的往下推；
+                // 手動拖曳排過的，依記住的順序排在新的下面
                 const aPos = secretaryOrder.indexOf(a.id);
                 const bPos = secretaryOrder.indexOf(b.id);
                 if (aPos !== -1 && bPos !== -1) return aPos - bPos;
-                if (aPos !== -1) return -1;
-                if (bPos !== -1) return 1;
-                const aTime = new Date(a.remindAt || a.extraRemindAt || a.tripStart).getTime();
-                const bTime = new Date(b.remindAt || b.extraRemindAt || b.tripStart).getTime();
-                return aTime - bTime;
+                if (aPos !== -1) return 1;
+                if (bPos !== -1) return -1;
+                return (Number(b.id) - Number(a.id)) || String(b.id).localeCompare(String(a.id));
             });
         }
 
@@ -3206,24 +3260,13 @@
         let calDetailDate = null;            // 月曆中，目前展開查看內容的日期
         const CAL_WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
         const CAL_ICONS = ['🍀', '🏖️', '🏕️', '🍴', '🍻', '💸'];   // 可選的標示圖案；沒有選過的待辦一律用第一個 🍀
-        // 通知是否落在這一天：單次＝記錄的那天；每月＝之後每個月同一天（當月沒有該日就算月底）；每天、每週不標
-        function calRemindOn(iso, repeat, ds) {
-            if (!iso || iso.length < 10 || repeat === 'daily' || repeat === 'weekly') return false;
-            const start = iso.slice(0, 10);
-            if (repeat !== 'monthly') return ds === start;
-            if (ds < start) return false;
-            const p = ds.split('-').map(Number);
-            const day = parseInt(start.slice(8, 10), 10);
-            const dim = new Date(p[0], p[1], 0).getDate();
-            return p[2] === day || (day > dim && p[2] === dim);
-        }
-        // 一天的圖案（不重複，最多 3 個）：行程日期＝所選圖案（預設 🍀）、主要通知日＝⏰、提前通知日＝⏳
-        function calIconsHtml(memos, ds) {
+        // 一天的圖案（不重複，最多 3 個）
+        function calIconsHtml(memos) {
             const seen = [];
-            const add = ic => { if (seen.indexOf(ic) < 0) seen.push(ic); };
-            memos.forEach(n => { if (n.tripStart && ds >= n.tripStart && ds <= tripLastDay(n)) add(calNoteIcon(n)); });
-            if (memos.some(n => calRemindOn(n.remindAt, n.repeat, ds))) add('⏰');
-            if (memos.some(n => calRemindOn(n.extraRemindAt, n.extraRepeat, ds))) add('⏳');
+            memos.forEach(n => {
+                const ic = CAL_ICONS.indexOf(n.icon) >= 0 ? n.icon : CAL_ICONS[0];
+                if (seen.indexOf(ic) < 0) seen.push(ic);
+            });
             return seen.slice(0, 3).join('');
         }
 
@@ -3349,44 +3392,68 @@
         function calDateStr(d) { return d.getFullYear() + '-' + calPad(d.getMonth() + 1) + '-' + calPad(d.getDate()); }
         function calParseDate(ds) { const p = ds.split('-').map(Number); return new Date(p[0], p[1] - 1, p[2]); }
 
-        // 整理月曆上的待辦事項（行程、主要通知、提前通知）：
+        // 以「主要通知」整理待辦事項（提前通知不放進月曆）：
         //   單次 → 只標記錄的那一天；每月 → 每個月的同一天都標；每天、每週 → 不標
+        // 月曆標示規則：
+        //   行程（開始～結束）每一天 → 所選的圖案（沒選過就是 🍀）
+        //   沒有行程的待辦：主要通知那天 → ⏰；提前通知那天 → ⏳（單次、每月重複才標；每天、每週不標）
+        //   有行程的待辦：只標行程的日期，通知時間不另外標
         function calMemoMap() {
             const byDate = {}, monthly = [];
-            const add = (key, n) => {
+            const add = (key, n, icon, time) => {
                 if (!byDate[key]) byDate[key] = [];
-                if (byDate[key].indexOf(n) < 0) byDate[key].push(n);
+                byDate[key].push({ n: n, icon: icon, time: time || '' });
             };
             notes.forEach(n => {
-                // 行程：開始日～結束日，每一天都標記
                 if (n.tripStart && n.tripStart.length >= 10) {
                     const endD = calParseDate(tripLastDay(n));
                     let d = calParseDate(n.tripStart);
-                    for (let i = 0; i < 400 && d <= endD; i++) {
-                        add(calDateStr(d), n);
+                    const ic = calNoteIcon(n);
+                    for (let i = 0; i < 800 && d <= endD; i++) {
+                        add(calDateStr(d), n, ic, '');
                         d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
                     }
                 }
-                [[n.remindAt, n.repeat], [n.extraRemindAt, n.extraRepeat]].forEach(([iso, rep]) => {
-                    if (!iso || iso.length < 10 || rep === 'daily' || rep === 'weekly') return;
-                    if (rep === 'monthly') { monthly.push({ note: n, iso: iso }); return; }
-                    add(iso.slice(0, 10), n);
+                if (n.tripStart) return;      // 有行程的：只標行程的日期；通知時間不另外標示
+                [[n.remindAt, n.repeat, '⏰'], [n.extraRemindAt, n.extraRepeat, '⏳']].forEach(x => {
+                    const at = x[0], rep = x[1] || 'none';
+                    if (!at || at.length < 10) return;
+                    if (rep === 'daily' || rep === 'weekly') return;
+                    if (rep === 'monthly') { monthly.push({ n: n, at: at, icon: x[2] }); return; }
+                    add(at.slice(0, 10), n, x[2], at.slice(11));
                 });
             });
             return { byDate: byDate, monthly: monthly };
         }
 
-        // 某一天要顯示的待辦；每月的從「記錄的那個月」開始，之後每個月同一天都有（當月沒有該日，例如 31 號，就標在月底）
-        function calMemosOn(map, ds) {
+        // 某一天的標示：[{ n: 待辦, icon: 圖案, time }]；每月的從「記錄的那個月」開始，之後每個月同一天都有（當月沒有該日，例如 31 號，就標在月底）
+        function calEntriesOn(map, ds) {
             const list = (map.byDate[ds] || []).slice();
             const p = ds.split('-').map(Number);
             const dim = new Date(p[0], p[1], 0).getDate();
-            map.monthly.forEach(({ note, iso }) => {
-                if (calRemindOn(iso, 'monthly', ds) && list.indexOf(note) < 0) list.push(note);
+            map.monthly.forEach(m => {
+                const start = m.at.slice(0, 10);
+                if (ds < start) return;
+                const day = parseInt(start.slice(8, 10), 10);
+                if (p[2] === day || (day > dim && p[2] === dim)) list.push({ n: m.n, icon: m.icon, time: m.at.slice(11) });
             });
-            // 沒有時間的行程（整天）排在前面
-            list.sort((x, y) => (x.remindAt ? x.remindAt.slice(11) : '').localeCompare(y.remindAt ? y.remindAt.slice(11) : ''));
+            list.sort((x, y) => x.time.localeCompare(y.time));
             return list;
+        }
+
+        // 某一天要顯示的待辦（同一筆只出現一次）
+        function calMemosOn(map, ds) {
+            const out = [];
+            calEntriesOn(map, ds).forEach(e => { if (out.indexOf(e.n) < 0) out.push(e.n); });
+            return out;
+        }
+
+        // 某一天的圖案：行程圖案在前，再來 ⏰、⏳（不重複，最多 3 個）
+        function calDayIcons(map, ds) {
+            const rank = ic => (ic === '⏰' ? 1 : ic === '⏳' ? 2 : 0);
+            const seen = [];
+            calEntriesOn(map, ds).slice().sort((x, y) => rank(x.icon) - rank(y.icon)).forEach(e => { if (seen.indexOf(e.icon) < 0) seen.push(e.icon); });
+            return seen.slice(0, 3).join('');
         }
 
         function openCalendar() {
@@ -3478,7 +3545,7 @@
                     const memos = calMemosOn(map, ds);
                     const cls = 'cal-cell' + (d.getMonth() !== m ? ' other-month' : '') + (ds === todayStr ? ' today' : '') + (CAL_HOLIDAYS[ds] ? ' holiday' : '');
                     const pin = memos.length
-                        ? `<button type="button" class="cal-pin" onclick="event.stopPropagation(); calShowDay('${ds}')" title="查看當天 ${memos.length} 筆待辦">${calIconsHtml(memos, ds)}</button>`
+                        ? `<button type="button" class="cal-pin" onclick="event.stopPropagation(); calShowDay('${ds}')" title="查看當天 ${memos.length} 筆待辦">${calDayIcons(map, ds)}</button>`
                         : '';
                     const trips = memos.filter(n => n.tripStart);
                     const tripLabel = trips.length
@@ -3505,7 +3572,7 @@
                     const items = memos.length ? memos.map(buildSecretaryItemHtml).join('') : '<div class="cal-empty">—</div>';
                     days += `<div class="cal-week-day${ds === todayStr ? ' today' : ''}${CAL_HOLIDAYS[ds] ? ' holiday' : ''}" data-date="${ds}" title="${CAL_HOLIDAYS[ds] || ''}">` +
                         `<div class="cal-week-head" onclick="calCellClick('${ds}')"><span>${d.getMonth() + 1}/${d.getDate()}（${CAL_WEEKDAYS[i]}）</span>` +
-                        `<span class="cal-week-head-r">${memos.length ? '<span class="cal-week-icons">' + calIconsHtml(memos, ds) + '</span>' : ''}＋</span></div>` +
+                        `<span class="cal-week-head-r">${memos.length ? '<span class="cal-week-icons">' + calDayIcons(map, ds) + '</span>' : ''}＋</span></div>` +
                         `<div class="cal-week-items">${items}</div><div class="cal-week-lunar">${calLunarText(d)}</div></div>`;
                 }
                 body.innerHTML = `<div class="cal-week">${days}</div>`;
@@ -3660,7 +3727,7 @@
                     (CAL_HOLIDAYS[ds] ? ' holiday' : '') + (memos.length ? ' has-events' : '') + (ds === memoSelectedDate ? ' selected' : '') + (memoCalMarks.has(ds) ? ' marked' : '');
                 cells += `<div class="${cls}" data-date="${ds}" title="${CAL_HOLIDAYS[ds] || ''}" onclick="memoCalClick('${ds}')">` +
                     `<span class="mcal-num">${d.getDate()}</span>` +
-                    (memos.length ? `<span class="mcal-mark">${calIconsHtml(memos, ds)}</span>` : '') + `</div>`;
+                    (memos.length ? `<span class="mcal-mark">${calDayIcons(map, ds)}</span>` : '') + `</div>`;
             }
             document.getElementById('memoCalBody').innerHTML =
                 `<div class="mcal-weekdays">${CAL_WEEKDAYS.map(w => `<span>${w}</span>`).join('')}</div>` +
@@ -4508,11 +4575,14 @@
             const contentEl = document.getElementById('noteContent');
             const content = isSecretary ? contentEl.innerText.trim().replace(/\u00A0/g, ' ') : autoLinkPlainUrls(sanitizeRichHtml(contentEl.innerHTML));
             const keywords = document.getElementById('noteKeywords').value;
-            const remindAt = document.getElementById('inputRemindAt').value;
+            const rem = collectReminders('input');
+            if (isSecretary && rem.error) { alert(rem.error); return; }
+            const remindAt = rem.remindAt;
             const repeat = document.getElementById('inputRepeat').value;
-            const extraRemindAt = document.getElementById('inputExtraRemindAt').value;
+            const extraRemindAt = rem.extraRemindAt;
             const extraRepeat = document.getElementById('inputExtraRepeat').value;
-            const trip = normalizeTrip(document.getElementById('inputTripStart').value, document.getElementById('inputTripEnd').value);
+            const trip = rem.trip;
+            if (isSecretary && !confirmLongTrip(trip)) return;
 
             const allImages = [...tempImages];
 
@@ -4531,7 +4601,7 @@
             document.getElementById('noteKeywords').value = '';
             document.getElementById('noteCategory').value = '';
             document.getElementById('inputTripStart').value = '';
-            document.getElementById('inputTripEnd').value = '';
+            document.getElementById('inputTripEnd').value = ''; resetReminderExtras('input');
             document.getElementById('inputRemindAt').value = '';
             document.getElementById('inputRepeat').value = 'none';
             document.getElementById('inputExtraRemindAt').value = '';
@@ -4709,6 +4779,12 @@
             document.getElementById('editRepeat').value = note.repeat || 'none';
             document.getElementById('editExtraRemindAt').value = note.extraRemindAt || '';
             document.getElementById('editExtraRepeat').value = note.extraRepeat || 'none';
+            document.getElementById('editRemindTime').value = note.remindAt ? note.remindAt.slice(11, 16) : '';
+            const editBase = note.tripStart || (note.remindAt ? note.remindAt.slice(0, 10) : '');
+            const editSame = !!(note.extraRemindAt && editBase && note.extraRemindAt.slice(0, 10) === editBase);
+            document.getElementById('editExtraSameDay').checked = editSame;
+            document.getElementById('editExtraTime').value = editSame ? note.extraRemindAt.slice(11, 16) : '';
+            tripFieldsRefresh('edit');
             updateEditPreview();
             updateEditCategoryMode();
             document.getElementById('editModal').style.display = 'flex';
@@ -4718,11 +4794,14 @@
             const isSecretary = category === 'Secretary';
             const editContentEl = document.getElementById('editContent');
             const content = isSecretary ? editContentEl.innerText.trim().replace(/\u00A0/g, ' ') : autoLinkPlainUrls(sanitizeRichHtml(editContentEl.innerHTML));
-            const remindAt = document.getElementById('editRemindAt').value;
+            const rem = collectReminders('edit');
+            if (isSecretary && rem.error) { alert(rem.error); return; }
+            const remindAt = rem.remindAt;
             const repeat = document.getElementById('editRepeat').value;
-            const extraRemindAt = document.getElementById('editExtraRemindAt').value;
+            const extraRemindAt = rem.extraRemindAt;
             const extraRepeat = document.getElementById('editExtraRepeat').value;
-            const trip = normalizeTrip(document.getElementById('editTripStart').value, document.getElementById('editTripEnd').value);
+            const trip = rem.trip;
+            if (isSecretary && !confirmLongTrip(trip)) return;
 
             db.child(editingId).update({
                 content: content, 
